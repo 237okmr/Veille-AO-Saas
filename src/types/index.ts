@@ -174,7 +174,7 @@ export interface AdminClientAlertItem {
   titre?: string;
   maitreOuvrage?: string;
   region?: string;
-  montant?: number;
+  montant?: number | string;
   dateLimite?: string;
   lienDetail?: string;
   lienDAO?: string;

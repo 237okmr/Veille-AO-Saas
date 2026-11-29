@@ -216,9 +216,17 @@ export const ClientAlertsTab: React.FC<ClientAlertsTabProps> = ({ clientId, clie
     return `${total} alertes correspondent aux filtres`;
   };
 
-  const formatFCFA = (val?: number) => {
-    if (!val) return 'Non précisé';
-    return new Intl.NumberFormat('fr-FR').format(val) + ' FCFA';
+  const formatFCFA = (val?: number | string) => {
+    if (val === null || val === undefined || val === '') return 'Non précisé';
+    if (typeof val === 'number') {
+      if (!val) return 'Non précisé';
+      return new Intl.NumberFormat('fr-FR').format(val) + ' FCFA';
+    }
+    // Le backend envoie parfois le texte brut déjà formaté (ex. "45 000 000 FCFA") :
+    // on l'affiche tel quel plutôt que de tenter de le reformater (source de NaN).
+    const texte = val.trim();
+    if (!texte || /^non\s*(précisé|communiqué)e?$/i.test(texte)) return 'Non précisé';
+    return texte;
   };
 
   const getStatusBadge = (statut: string) => {

@@ -145,9 +145,9 @@ export function exportAlertsToCsv(alerts: AdminClientAlertItem[], fallbackClient
     const mo = al.maitreOuvrage || '';
     const region = al.region || '';
     const montant =
-      al.montant !== undefined && al.montant !== null && al.montant > 0
-        ? String(al.montant)
-        : '';
+      typeof al.montant === 'number'
+        ? (al.montant > 0 ? String(al.montant) : '')
+        : (al.montant || '').toString().trim();
     const dateLimite = formatDateDouala(al.dateLimite);
     const statut = al.statut || '';
     const dateMatch = formatDateTimeDouala(al.dateMatch);
