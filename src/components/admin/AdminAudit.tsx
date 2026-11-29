@@ -25,6 +25,10 @@ export const AdminAudit: React.FC = () => {
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('');
   const [successFilter, setSuccessFilter] = useState('');
+  // Les entrées système automatiques (ex. LIEN_ANNULE) sont écrites sans auteur ni rôle
+  // (saasLogger("", "", "", ...)) : on les masque par défaut pour que les actions humaines
+  // ne soient pas noyées, avec une case à décocher pour tout revoir si besoin.
+  const [masquerBruitSysteme, setMasquerBruitSysteme] = useState(true);
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
   const [retablissement, setRetablissement] = useState<{ lignes: LigneResume[]; changement: ChangementReglage } | null>(null);
   const [retablissementEnCours, setRetablissementEnCours] = useState(false);
@@ -114,6 +118,10 @@ export const AdminAudit: React.FC = () => {
     return formaterDateHeureDouala(iso);
   };
 
+  const logsAffiches = masquerBruitSysteme
+    ? logs.filter((log) => log.email || log.role)
+    : logs;
+
   return (
     <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
       {/* Top Banner */}
@@ -179,6 +187,21 @@ export const AdminAudit: React.FC = () => {
         </div>
       </div>
 
+      <label className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={masquerBruitSysteme}
+          onChange={(e) => setMasquerBruitSysteme(e.target.checked)}
+          className="rounded border-slate-300 dark:border-slate-700 text-teal-700 focus:ring-teal-600/30"
+        />
+        <span>
+          Masquer le bruit système (événements automatiques sans auteur, ex. liens expirés)
+          {masquerBruitSysteme && logs.length !== logsAffiches.length
+            ? ` — ${logs.length - logsAffiches.length} masqué(s)`
+            : ''}
+        </span>
+      </label>
+
       {/* Audit Table */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
@@ -194,7 +217,7 @@ export const AdminAudit: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
-              {logs.map((log, idx) => {
+              {logsAffiches.map((log, idx) => {
                 const isSuccess = log.succes === true || log.succes === 'OUI' || String(log.succes).toLowerCase() === 'true';
                 return (
                 <tr
