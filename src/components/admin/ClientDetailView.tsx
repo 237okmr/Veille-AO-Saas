@@ -251,8 +251,8 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
     setUsersLoading(true);
     try {
       const res = await api.getAdminUsers({ limit: 100 });
-      if (res.donnees && res.donnees.users) {
-        setUsers(res.donnees.users.filter(u => u.idClient === clientId));
+      if (res.donnees && res.donnees.utilisateurs) {
+        setUsers(res.donnees.utilisateurs.filter((u) => u.idClient === clientId));
       }
     } catch (err: any) {
       toast.error('Erreur', err.message);

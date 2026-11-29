@@ -51,7 +51,7 @@ export const AdminUsers: React.FC = () => {
         api.getAdminUsers({ search: search || undefined, role: roleFilter || undefined }),
         api.getAdminClients()
       ]);
-      const rawUsers = uRes.donnees?.users;
+      const rawUsers = uRes.donnees?.utilisateurs;
       const rawClients = cRes.donnees?.clients;
       setUsers(Array.isArray(rawUsers) ? rawUsers : []);
       setClients(Array.isArray(rawClients) ? rawClients : []);

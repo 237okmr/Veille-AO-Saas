@@ -488,7 +488,8 @@ export const api = {
     if (params.limit) q.set('limit', String(params.limit));
     if (params.offset) q.set('offset', String(params.offset));
     const qs = q.toString();
-    return request<{ total: number; users: User[] }>(`/admin/users${qs ? `?${qs}` : ''}`);
+    // Le backend (SaaS_20_Admin.gs) renvoie la clé "utilisateurs" (français), pas "users".
+    return request<{ total: number; utilisateurs: User[] }>(`/admin/users${qs ? `?${qs}` : ''}`);
   },
 
   createAdminUser: (payload: { email: string; motDePasse: string; nom?: string; telephone?: string; role: 'ADMIN' | 'CLIENT'; idClient?: string }) =>
