@@ -511,6 +511,7 @@ function eeExecuterEnvoiInterne(metriques, simulation) {
         dateLimite: donneesAO[i][11],
         lienDetail: donneesAO[i][12],
         lienDAO: donneesAO[i][13],
+        statutTraitement: (donneesAO[i][14] || "").toString().trim().toUpperCase(),
         typePublication: donneesAO[i][15] || "Appel_Offres"
       });
     }
@@ -522,6 +523,8 @@ function eeExecuterEnvoiInterne(metriques, simulation) {
   const donneesAlertes = feuilleAlertes.getDataRange().getValues();
   const alertesParClient = new Map();
   const lignesExpirees = [];
+  const lignesRejetees = [];
+  const EE_STATUTS_AO_BLOQUANTS = ["REJETÉ", "ARCHIVÉ", "DOUBLON"];
 
   for (let i = 1; i < donneesAlertes.length; i++) {
     const statut = (donneesAlertes[i][7] || "").toString().trim().toUpperCase();
@@ -535,6 +538,12 @@ function eeExecuterEnvoiInterne(metriques, simulation) {
     if (infoAO && verifierSiAvisExpire(infoAO.dateLimite)) {
       lignesExpirees.push(i + 1);
       if (metriques) metriques.alertesForclosesEcartees = (metriques.alertesForclosesEcartees || 0) + 1;
+      continue;
+    }
+
+    if (infoAO && EE_STATUTS_AO_BLOQUANTS.indexOf(infoAO.statutTraitement) !== -1) {
+      lignesRejetees.push(i + 1);
+      if (metriques) metriques.alertesRejeteesEcartees = (metriques.alertesRejeteesEcartees || 0) + 1;
       continue;
     }
 
@@ -568,6 +577,17 @@ function eeExecuterEnvoiInterne(metriques, simulation) {
     } else {
       eeEcrireStatutsLignes(feuilleAlertes, lignesExpirees, "EXPIRÉ", "");
       Logger.log(`[ENVOI] ${lignesExpirees.length} alerte(s) forclose(s) marquée(s) EXPIRÉ.`);
+    }
+  }
+
+  // L'avis a été rejeté/archivé/doublonné côté TOUS_AO après sa mise en file : on
+  // n'envoie pas un e-mail déjà périmé (aucun risque, comme pour les forcloses).
+  if (lignesRejetees.length > 0) {
+    if (simulation) {
+      Logger.log(`[SIMULATION] ${lignesRejetees.length} alerte(s) seraient marquée(s) REJETÉ (AO rejeté/archivé/doublon entre-temps).`);
+    } else {
+      eeEcrireStatutsLignes(feuilleAlertes, lignesRejetees, "REJETÉ", "");
+      Logger.log(`[ENVOI] ${lignesRejetees.length} alerte(s) écartée(s) : AO rejeté/archivé/doublon entre-temps.`);
     }
   }
 

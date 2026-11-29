@@ -63,6 +63,8 @@ export function tonPourStatutAlerte(
     case 'EXPIRE':
       return 'neutre';
     case 'DOUBLON':
+    case 'REJETÉ':
+    case 'REJETE':
       return 'erreur';
     default:
       return 'neutre';
