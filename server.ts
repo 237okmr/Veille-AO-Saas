@@ -1037,6 +1037,236 @@ async function tryClientAlertsCountFromSupabase(idClient: string) {
   };
 }
 
+// CHANTIER 2 — LOT 2 : statistiques CÔTÉ CLIENT (lecture seule, repli Apps Script).
+// Recalcule les mêmes agrégats que saasStatsDashboard/saasStatsByRegion/saasStatsByProcedure/
+// saasStatsTimeline/saasStatsTopMO (SaaS_11_Alerts.gs) à partir de la copie Supabase
+// "alertes_client", mais dans la forme que ClientDashboard.tsx attend réellement (tableaux nus,
+// noms de champs de ClientDashboardStats/RegionStat/ProcedureStat/TimelineStat/TopMO) — forme
+// que l'écran attendait déjà sans jamais la recevoir d'Apps Script (décalage préexistant, non lié
+// à Supabase : saasStatsByRegion et consorts renvoient { periode, repartition }, pas un tableau nu).
+function statsFiltrerParJours(alertes: any[], jours: number) {
+  if (!jours || jours <= 0) return alertes;
+  const limite = new Date();
+  limite.setDate(limite.getDate() - jours);
+  return alertes.filter((a: any) => {
+    const d = new Date(a.dateMatch);
+    return !isNaN(d.getTime()) && d >= limite;
+  });
+}
+
+// Même règle que saasParserDateLimite (SaaS_11_Alerts.gs) : échéance valable jusqu'à 23:59:59.
+function statsParserDateLimite(dateLimiteStr: string): Date | null {
+  if (!dateLimiteStr) return null;
+  const s = String(dateLimiteStr).replace(/^['~]/, '').split(' ')[0];
+  const parts = s.split('-');
+  if (parts.length !== 3) return null;
+  const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), 23, 59, 59);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function statsMontantNumerique(montant: any): number {
+  return Number(String(montant || '').replace(/[^\d]/g, '')) || 0;
+}
+
+async function tryClientStatsDashboardFromSupabase(idClient: string, jours: number) {
+  const lignesBrutes = await supabaseSelect('alertes_client', `id_client=eq.${encodeURIComponent(idClient)}`);
+  if (!lignesBrutes) return null;
+
+  const recentes = statsFiltrerParJours(lignesBrutes.map(supaAlerteClientVersForme), jours);
+
+  let scoreSomme = 0, scoreN = 0, nonLues = 0, traitees = 0, sauvegardees = 0;
+  recentes.forEach((a: any) => {
+    if (a.score > 0) { scoreSomme += a.score; scoreN++; }
+    if (!a.lu) nonLues++;
+    if (a.etat === 'TRAITE') traitees++;
+    else if (a.etat === 'SAUVEGARDE') sauvegardees++;
+  });
+  const scoreMoyen = scoreN > 0 ? Number((scoreSomme / scoreN).toFixed(2)) : 0;
+
+  let prochaineEcheance = '';
+  let prochaineDate: Date | null = null;
+  recentes.forEach((a: any) => {
+    const d = statsParserDateLimite(a.dateLimite);
+    if (!d || d < new Date()) return;
+    if (!prochaineDate || d < prochaineDate) { prochaineDate = d; prochaineEcheance = a.dateLimite; }
+  });
+
+  return {
+    succes: true, code: 200, message: 'Dashboard récupéré.',
+    donnees: {
+      totalAlertes: recentes.length, nonLues, traitees, sauvegardees, scoreMoyen,
+      prochaineEcheance, montantTotalCible: 0
+    },
+    timestamp: new Date().toISOString()
+  };
+}
+
+async function tryClientStatsByRegionFromSupabase(idClient: string, jours: number) {
+  const lignesBrutes = await supabaseSelect('alertes_client', `id_client=eq.${encodeURIComponent(idClient)}`);
+  if (!lignesBrutes) return null;
+
+  const recentes = statsFiltrerParJours(lignesBrutes.map(supaAlerteClientVersForme), jours);
+  const parRegion = new Map<string, { count: number; montantTotal: number }>();
+  recentes.forEach((a: any) => {
+    const r = (a.region || 'Non précisée').toUpperCase();
+    if (!parRegion.has(r)) parRegion.set(r, { count: 0, montantTotal: 0 });
+    const v = parRegion.get(r)!;
+    v.count++;
+    v.montantTotal += statsMontantNumerique(a.montant);
+  });
+
+  const repartition = Array.from(parRegion.entries())
+    .map(([region, v]) => ({ region, count: v.count, montantTotal: v.montantTotal }))
+    .sort((a, b) => b.count - a.count);
+
+  return { succes: true, code: 200, message: 'OK', donnees: repartition, timestamp: new Date().toISOString() };
+}
+
+async function tryClientStatsByProcedureFromSupabase(idClient: string, jours: number) {
+  const lignesBrutes = await supabaseSelect('alertes_client', `id_client=eq.${encodeURIComponent(idClient)}`);
+  if (!lignesBrutes) return null;
+
+  const recentes = statsFiltrerParJours(lignesBrutes.map(supaAlerteClientVersForme), jours);
+  const parProc = new Map<string, number>();
+  recentes.forEach((a: any) => {
+    const p = (a.procedure || 'AUTRE').toUpperCase();
+    parProc.set(p, (parProc.get(p) || 0) + 1);
+  });
+  const total = recentes.length || 1;
+  const repartition = Array.from(parProc.entries())
+    .map(([procedure, count]) => ({ procedure, label: procedure, count, percentage: Math.round((count / total) * 100) }))
+    .sort((a, b) => b.count - a.count);
+
+  return { succes: true, code: 200, message: 'OK', donnees: repartition, timestamp: new Date().toISOString() };
+}
+
+async function tryClientStatsTimelineFromSupabase(idClient: string, jours: number) {
+  const lignesBrutes = await supabaseSelect('alertes_client', `id_client=eq.${encodeURIComponent(idClient)}`);
+  if (!lignesBrutes) return null;
+
+  const toutes = lignesBrutes.map(supaAlerteClientVersForme);
+  const map = new Map<string, { total: number; scoreSomme: number; scoreN: number }>();
+  toutes.forEach((a: any) => {
+    const d = new Date(a.dateMatch);
+    if (isNaN(d.getTime())) return;
+    const key = d.toISOString().slice(0, 10);
+    if (!map.has(key)) map.set(key, { total: 0, scoreSomme: 0, scoreN: 0 });
+    const v = map.get(key)!;
+    v.total++;
+    if (a.score > 0) { v.scoreSomme += a.score; v.scoreN++; }
+  });
+
+  const serie = [];
+  const auj = new Date();
+  for (let i = jours - 1; i >= 0; i--) {
+    const d = new Date(auj);
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    const v = map.get(key) || { total: 0, scoreSomme: 0, scoreN: 0 };
+    serie.push({ date: key, alertes: v.total, scoreMoyen: v.scoreN > 0 ? Number((v.scoreSomme / v.scoreN).toFixed(2)) : 0 });
+  }
+
+  return { succes: true, code: 200, message: 'OK', donnees: serie, timestamp: new Date().toISOString() };
+}
+
+async function tryClientStatsTopMOFromSupabase(idClient: string, jours: number, limit: number) {
+  const lignesBrutes = await supabaseSelect('alertes_client', `id_client=eq.${encodeURIComponent(idClient)}`);
+  if (!lignesBrutes) return null;
+
+  const recentes = statsFiltrerParJours(lignesBrutes.map(supaAlerteClientVersForme), jours);
+  const compteur = new Map<string, { avisCount: number; montantCumule: number }>();
+  recentes.forEach((a: any) => {
+    const mo = (a.maitreOuvrage || '').trim();
+    if (!mo) return;
+    if (!compteur.has(mo)) compteur.set(mo, { avisCount: 0, montantCumule: 0 });
+    const v = compteur.get(mo)!;
+    v.avisCount++;
+    v.montantCumule += statsMontantNumerique(a.montant);
+  });
+
+  const top = Array.from(compteur.entries())
+    .map(([nom, v]) => ({ nom, avisCount: v.avisCount, montantCumule: v.montantCumule }))
+    .sort((a, b) => b.avisCount - a.avisCount)
+    .slice(0, limit);
+
+  return { succes: true, code: 200, message: 'OK', donnees: top, timestamp: new Date().toISOString() };
+}
+
+app.get('/api/client/stats/dashboard', async (req: Request, res: Response) => {
+  const idClient = await resoudreClient(req);
+  if (!idClient) {
+    return res.status(401).json({ succes: false, code: 401, message: 'Authentification requise.', donnees: null, timestamp: new Date().toISOString() });
+  }
+  try {
+    const rapide = await tryClientStatsDashboardFromSupabase(idClient, Number(req.query.jours) || 30);
+    if (rapide) return res.json(rapide);
+  } catch (err) {
+    console.warn('[Chantier 2] Echec de la lecture rapide (stats dashboard), repli sur Apps Script :', err);
+  }
+  const apiResponse = await forwardToAppsScript(req, '/client/stats/dashboard');
+  return res.status(apiResponse.code || 200).json(apiResponse);
+});
+
+app.get('/api/client/stats/by-region', async (req: Request, res: Response) => {
+  const idClient = await resoudreClient(req);
+  if (!idClient) {
+    return res.status(401).json({ succes: false, code: 401, message: 'Authentification requise.', donnees: null, timestamp: new Date().toISOString() });
+  }
+  try {
+    const rapide = await tryClientStatsByRegionFromSupabase(idClient, Number(req.query.jours) || 90);
+    if (rapide) return res.json(rapide);
+  } catch (err) {
+    console.warn('[Chantier 2] Echec de la lecture rapide (stats région), repli sur Apps Script :', err);
+  }
+  const apiResponse = await forwardToAppsScript(req, '/client/stats/by-region');
+  return res.status(apiResponse.code || 200).json(apiResponse);
+});
+
+app.get('/api/client/stats/by-procedure', async (req: Request, res: Response) => {
+  const idClient = await resoudreClient(req);
+  if (!idClient) {
+    return res.status(401).json({ succes: false, code: 401, message: 'Authentification requise.', donnees: null, timestamp: new Date().toISOString() });
+  }
+  try {
+    const rapide = await tryClientStatsByProcedureFromSupabase(idClient, Number(req.query.jours) || 90);
+    if (rapide) return res.json(rapide);
+  } catch (err) {
+    console.warn('[Chantier 2] Echec de la lecture rapide (stats procédure), repli sur Apps Script :', err);
+  }
+  const apiResponse = await forwardToAppsScript(req, '/client/stats/by-procedure');
+  return res.status(apiResponse.code || 200).json(apiResponse);
+});
+
+app.get('/api/client/stats/timeline', async (req: Request, res: Response) => {
+  const idClient = await resoudreClient(req);
+  if (!idClient) {
+    return res.status(401).json({ succes: false, code: 401, message: 'Authentification requise.', donnees: null, timestamp: new Date().toISOString() });
+  }
+  try {
+    const rapide = await tryClientStatsTimelineFromSupabase(idClient, Number(req.query.jours) || 30);
+    if (rapide) return res.json(rapide);
+  } catch (err) {
+    console.warn('[Chantier 2] Echec de la lecture rapide (stats chronologie), repli sur Apps Script :', err);
+  }
+  const apiResponse = await forwardToAppsScript(req, '/client/stats/timeline');
+  return res.status(apiResponse.code || 200).json(apiResponse);
+});
+
+app.get('/api/client/stats/top-mo', async (req: Request, res: Response) => {
+  const idClient = await resoudreClient(req);
+  if (!idClient) {
+    return res.status(401).json({ succes: false, code: 401, message: 'Authentification requise.', donnees: null, timestamp: new Date().toISOString() });
+  }
+  try {
+    const rapide = await tryClientStatsTopMOFromSupabase(idClient, Number(req.query.jours) || 90, Number(req.query.limit) || 10);
+    if (rapide) return res.json(rapide);
+  } catch (err) {
+    console.warn('[Chantier 2] Echec de la lecture rapide (stats top MO), repli sur Apps Script :', err);
+  }
+  const apiResponse = await forwardToAppsScript(req, '/client/stats/top-mo');
+  return res.status(apiResponse.code || 200).json(apiResponse);
+});
+
 app.get('/api/admin/avis', async (req: Request, res: Response) => {
   if (!(await estAdministrateur(req))) {
     return res.status(401).json({ succes: false, code: 401, message: 'Authentification administrateur requise.', donnees: null, timestamp: new Date().toISOString() });
