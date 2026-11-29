@@ -517,7 +517,6 @@ export const OFFICIAL_CAMEROON_REGIONS = [
 
 export const OFFICIAL_CAMEROON_PROCEDURES = [
   'AONO',
-  'AONI',
   'DC',
   'AMI',
   'ATTRIBUTION',

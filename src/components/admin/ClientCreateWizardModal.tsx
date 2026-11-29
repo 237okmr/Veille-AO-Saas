@@ -67,7 +67,7 @@ export const ClientCreateWizardModal: React.FC<ClientCreateWizardModalProps> = (
 
   // Step 2 State
   const [regions, setRegions] = useState<string[]>(['CENTRE', 'LITTORAL']);
-  const [procedures, setProcedures] = useState<string[]>(['AONO', 'AONI', 'DC']);
+  const [procedures, setProcedures] = useState<string[]>(['AONO', 'DC']);
   const [montantMinimum, setMontantMinimum] = useState<number>(0);
   const [seuilScore, setSeuilScore] = useState<number>(3.0);
 
@@ -110,7 +110,7 @@ export const ClientCreateWizardModal: React.FC<ClientCreateWizardModalProps> = (
       setEmailDestinataire('');
       setActif('OUI');
       setRegions(['CENTRE', 'LITTORAL']);
-      setProcedures(['AONO', 'AONI', 'DC']);
+      setProcedures(['AONO', 'DC']);
       setMontantMinimum(0);
       setSeuilScore(3.0);
       setPromptMetier('');
