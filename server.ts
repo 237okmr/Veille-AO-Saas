@@ -214,14 +214,21 @@ async function executeForwardRequest(req: Request, targetRoute: string, timeoutM
     urlObj.searchParams.set('token', String(req.query.token));
   }
 
+  // IP reelle du client (jamais celle fournie par l'appelant) : Apps Script la lit via
+  // e.parameter.ip (saasExtraireIp) pour journaliser les sessions et les audits.
+  urlObj.searchParams.set('ip', (req.ip || req.socket.remoteAddress || '').trim());
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
+  const clientUserAgent = req.headers['user-agent'];
   const options: RequestInit = {
     method: req.method,
     headers: {
       'Content-Type': 'application/json',
-      'Accept': 'application/json'
+      'Accept': 'application/json',
+      // Transmis tel quel : Apps Script le lit via e.headers["User-Agent"] (saasExtraireUserAgent).
+      ...(clientUserAgent ? { 'User-Agent': clientUserAgent } : {})
     },
     redirect: 'follow',
     signal: controller.signal
