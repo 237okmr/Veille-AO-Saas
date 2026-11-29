@@ -268,17 +268,14 @@ function dedupSontEquivalentsInterSources(a, b) {
   return { equivalents: true, jaccard: jac, raison: "même numéro, titres proches (" + jac.toFixed(2) + ")" };
 }
 
-/**
- * Marque une ligne DOUBLON (statut, colonne 15). La traçabilité est écrite en
- * colonne 18 UNIQUEMENT si elle est vide : on n'écrase jamais une donnée existante.
- */
+/** Marque une ligne DOUBLON (statut, colonne 15). La traçabilité est écrite en colonne 20 (Trace_Doublon) UNIQUEMENT si elle est vide : on n'écrase jamais une donnée existante. */
 function dedupMarquerDoublon(feuille, row, texteTrace) {
   feuille.getRange(row, 15).setValue("DOUBLON");
-  const cellule = feuille.getRange(row, 18);
+  const cellule = feuille.getRange(row, 20);
   if (String(cellule.getValue() || "").trim() === "") {
     cellule.setValue(texteTrace);
   } else {
-    Logger.log("[DÉDUP] Ligne " + row + " : colonne 18 déjà renseignée, traçabilité non écrite (" + texteTrace + ").");
+    Logger.log("[DÉDUP] Ligne " + row + " : colonne 20 déjà renseignée, traçabilité non écrite (" + texteTrace + ").");
   }
 }
 
