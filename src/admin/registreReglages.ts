@@ -24,7 +24,7 @@ export const DOMAINES_REGLAGES: DomaineInfo[] = [
   { id: 'collecte', titre: 'Collecte', description: 'Ce que le pipeline collecte, quand, et ce qu’il retient.' },
   { id: 'alertes', titre: 'Alertes et e-mails', description: 'Adresses d’envoi, heure du courrier du matin, quota et reporting.' },
   { id: 'ia', titre: 'Intelligence artificielle', description: 'Clés des moteurs IA et moteur de secours.' },
-  { id: 'securite', titre: 'Sécurité', description: 'Protection des échanges entre l’application et Apps Script.' }
+  { id: 'securite', titre: 'Sécurité du proxy', description: 'Protection des échanges entre l’application et Apps Script.' }
 ];
 
 export type TypeReglage = 'email' | 'nombre' | 'heure' | 'ouinon';
