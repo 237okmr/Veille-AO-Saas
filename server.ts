@@ -345,6 +345,45 @@ async function estAdministrateur(req: Request): Promise<boolean> {
   return ok;
 }
 
+// Résout l'idClient du titulaire du jeton (en-tête Authorization uniquement), via /auth/verify.
+// Même logique de cache que estAdministrateur : 60 s si résolu, 15 s si non, pour ne pas
+// solliciter Apps Script à chaque appel.
+const clientCache = new Map<string, { idClient: string | null; exp: number }>();
+let verifsClientFenetre = { debut: 0, n: 0 };
+async function resoudreClient(req: Request): Promise<string | null> {
+  const auth = req.headers.authorization;
+  if (!auth || !auth.startsWith('Bearer ')) return null;
+  const token = auth.substring(7).trim();
+  if (!token || token.length > 512) return null;
+
+  const cached = clientCache.get(token);
+  if (cached && cached.exp > Date.now()) return cached.idClient;
+
+  const maintenant = Date.now();
+  if (maintenant - verifsClientFenetre.debut > 60_000) verifsClientFenetre = { debut: maintenant, n: 0 };
+  if (verifsClientFenetre.n >= 20) return null;
+  verifsClientFenetre.n++;
+
+  let idClient: string | null = null;
+  try {
+    if (isRealApiConfigured()) {
+      const rep = await forwardToAppsScript(
+        { method: 'GET', query: {}, headers: { authorization: `Bearer ${token}` } } as any,
+        '/auth/verify'
+      );
+      if (rep && rep.succes === true && rep.donnees && rep.donnees.idClient) {
+        idClient = String(rep.donnees.idClient);
+      }
+    }
+  } catch {
+    idClient = null;
+  }
+
+  if (clientCache.size >= 500) clientCache.clear();
+  clientCache.set(token, { idClient, exp: Date.now() + (idClient ? 60_000 : 15_000) });
+  return idClient;
+}
+
 function scanSourceForDirectCalls(): Array<{ file: string; line: number; snippet: string }> {
   const results: Array<{ file: string; line: number; snippet: string }> = [];
   const srcDir = path.resolve(__dirname, 'src');
@@ -625,18 +664,20 @@ const SUPABASE_PAGE_SIZE = 1000; // PostgREST plafonne à 1000 lignes par requê
 
 const isSupabaseConfigured = () => Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 
-// Récupère TOUTES les lignes d'une table, par pages de SUPABASE_PAGE_SIZE (en-tête Range),
-// pour ne jamais tronquer silencieusement au-delà de la limite par défaut de PostgREST.
-async function supabaseSelect(table: string): Promise<any[] | null> {
+// Récupère TOUTES les lignes d'une table (optionnellement filtrées côté serveur, ex.
+// "id_client=eq.CLI_001"), par pages de SUPABASE_PAGE_SIZE (en-tête Range), pour ne jamais
+// tronquer silencieusement au-delà de la limite par défaut de PostgREST.
+async function supabaseSelect(table: string, filtre?: string): Promise<any[] | null> {
   if (!isSupabaseConfigured()) return null;
   const toutes: any[] = [];
   let depart = 0;
+  const qs = filtre ? `select=*&${filtre}` : 'select=*';
   try {
     for (;;) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), SUPABASE_READ_TIMEOUT_MS);
       const fin = depart + SUPABASE_PAGE_SIZE - 1;
-      const response = await fetch(`${SUPABASE_URL}/rest/v1/${table}?select=*`, {
+      const response = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${qs}`, {
         headers: {
           apikey: SUPABASE_PUBLISHABLE_KEY,
           Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
@@ -867,6 +908,135 @@ async function tryAdminClientAlertsFromSupabase(query: any) {
   };
 }
 
+// Convertit une ligne Supabase "alertes_client" vers la forme TenderAlert attendue côté client
+// (mêmes noms de champs que saasChargerAlertesClient, apps-script/SaaS_11_Alerts.gs).
+function supaAlerteClientVersForme(al: any) {
+  return {
+    idMatch: al.id_match,
+    idAO: al.id_avis,
+    numeroAvis: al.numero_avis || '',
+    dateMatch: al.date_match || '',
+    statutPipeline: String(al.statut_pipeline || '').toUpperCase(),
+    dateEnvoi: al.date_envoi || '',
+    score: Number(al.score) || 0,
+    justification: al.justification || '',
+    scoreMots: Number(al.score_mots) || 0,
+    scoreIA: Number(al.score_ia) || 0,
+    titre: al.titre || '',
+    maitreOuvrage: al.maitre_ouvrage || '',
+    region: al.region || '',
+    procedure: al.procedure || '',
+    montant: al.montant || '',
+    dateLimite: al.date_limite || '',
+    lienDetail: al.lien_detail || '',
+    lienDAO: al.lien_dao || '',
+    source: al.source || '',
+    typePublication: al.type_publication || 'Appel_Offres',
+    lu: Boolean(al.lu),
+    etat: al.etat || 'NOUVEAU',
+    noteClient: al.note_client || '',
+    dateLu: al.date_lu || '',
+    dateAction: al.date_action || '',
+    decision: al.decision || 'EN_ATTENTE',
+    decisionJustification: al.decision_justification || '',
+    decisionLienComplementaire: al.decision_lien_complementaire || '',
+    decisionPar: al.decision_par || '',
+    dateDecision: al.date_decision || '',
+    nbNotes: Number(al.nb_notes) || 0,
+    estExpire: Boolean(al.est_expire)
+  };
+}
+
+// Reproduit fidèlement saasAlertsList (SaaS_11_Alerts.gs) sur la copie Supabase, pour un client.
+async function tryClientAlertsFromSupabase(idClient: string, query: any) {
+  const lignesBrutes = await supabaseSelect('alertes_client', `id_client=eq.${encodeURIComponent(idClient)}`);
+  if (!lignesBrutes) return null;
+
+  const p = query || {};
+  const statutFiltre = String(p.statut || '').toUpperCase();
+  const etatFiltre = String(p.etat || '').toUpperCase();
+  const luFiltre = String(p.lu || '').toUpperCase();
+  const regionFiltre = String(p.region || '').toUpperCase();
+  const procedureFiltre = String(p.procedure || '').toUpperCase();
+  const scoreMin = p.scoreMin ? Number(p.scoreMin) : null;
+  const recherche = String(p.search || '').toLowerCase();
+  const dateFrom = p.dateFrom ? new Date(p.dateFrom) : null;
+  const dateTo = p.dateTo ? new Date(p.dateTo) : null;
+  const expireFiltre = String(p.expire || '').toUpperCase();
+  const sortBy = String(p.sortBy || 'date').toLowerCase();
+  const sortOrder = String(p.sortOrder || 'desc').toLowerCase();
+  const limit = Math.min(200, Math.max(1, Number(p.limit) || 25));
+  const offset = Math.max(0, Number(p.offset) || 0);
+
+  let filtrees = lignesBrutes.map(supaAlerteClientVersForme).filter((a: any) => {
+    if (statutFiltre && a.statutPipeline !== statutFiltre) return false;
+    if (etatFiltre && a.etat !== etatFiltre) return false;
+    if (luFiltre === 'OUI' && !a.lu) return false;
+    if (luFiltre === 'NON' && a.lu) return false;
+    if (regionFiltre && a.region.toUpperCase().indexOf(regionFiltre) === -1) return false;
+    if (procedureFiltre && a.procedure.toUpperCase().indexOf(procedureFiltre) === -1) return false;
+    if (scoreMin !== null && a.score < scoreMin) return false;
+    if (recherche) {
+      const hay = `${a.titre} ${a.maitreOuvrage} ${a.justification} ${a.numeroAvis}`.toLowerCase();
+      if (hay.indexOf(recherche) === -1) return false;
+    }
+    if (dateFrom) {
+      const d = new Date(a.dateMatch);
+      if (isNaN(d.getTime()) || d < dateFrom) return false;
+    }
+    if (dateTo) {
+      const d = new Date(a.dateMatch);
+      if (isNaN(d.getTime()) || d > dateTo) return false;
+    }
+    if (expireFiltre === 'OUI' && !a.estExpire) return false;
+    if (expireFiltre === 'NON' && a.estExpire) return false;
+    return true;
+  });
+
+  filtrees.sort((a: any, b: any) => {
+    let va: number, vb: number;
+    if (sortBy === 'score') { va = a.score; vb = b.score; }
+    else { va = new Date(a.dateMatch).getTime() || 0; vb = new Date(b.dateMatch).getTime() || 0; }
+    return sortOrder === 'asc' ? va - vb : vb - va;
+  });
+
+  const total = filtrees.length;
+  const page = filtrees.slice(offset, offset + limit);
+
+  return {
+    succes: true,
+    code: 200,
+    message: 'Liste récupérée.',
+    donnees: { total, limit, offset, count: page.length, alertes: page },
+    timestamp: new Date().toISOString()
+  };
+}
+
+// Reproduit fidèlement saasAlertsCount (SaaS_11_Alerts.gs) sur la copie Supabase, pour un client.
+async function tryClientAlertsCountFromSupabase(idClient: string) {
+  const lignesBrutes = await supabaseSelect('alertes_client', `id_client=eq.${encodeURIComponent(idClient)}`);
+  if (!lignesBrutes) return null;
+
+  const toutes = lignesBrutes.map(supaAlerteClientVersForme);
+  let nonLues = 0, nouveaux = 0, traites = 0, ignores = 0, sauvegardes = 0, expires = 0;
+  toutes.forEach((a: any) => {
+    if (!a.lu) nonLues++;
+    if (a.etat === 'NOUVEAU') nouveaux++;
+    else if (a.etat === 'TRAITE') traites++;
+    else if (a.etat === 'IGNORE') ignores++;
+    else if (a.etat === 'SAUVEGARDE') sauvegardes++;
+    if (a.estExpire) expires++;
+  });
+
+  return {
+    succes: true,
+    code: 200,
+    message: 'Compteurs récupérés.',
+    donnees: { total: toutes.length, nonLues, nouveaux, traites, ignores, sauvegardes, expires },
+    timestamp: new Date().toISOString()
+  };
+}
+
 app.get('/api/admin/avis', async (req: Request, res: Response) => {
   if (!(await estAdministrateur(req))) {
     return res.status(401).json({ succes: false, code: 401, message: 'Authentification administrateur requise.', donnees: null, timestamp: new Date().toISOString() });
@@ -892,6 +1062,39 @@ app.get('/api/admin/clients/alerts', async (req: Request, res: Response) => {
     console.warn('[Chantier 2] Echec de la lecture rapide (alertes), repli sur Apps Script :', err);
   }
   const apiResponse = await forwardToAppsScript(req, '/admin/clients/alerts');
+  return res.status(apiResponse.code || 200).json(apiResponse);
+});
+
+// CHANTIER 2 — LOT 1 : liste et compteur d'alertes CÔTÉ CLIENT (lecture seule, repli Apps Script).
+// Tout ce qui écrit (marquer lu, décision, notes, recherches sauvegardées, détail d'une alerte
+// qui marque automatiquement "lu") reste exclusivement sur Apps Script : voir /api/* plus bas.
+app.get('/api/client/alerts', async (req: Request, res: Response) => {
+  const idClient = await resoudreClient(req);
+  if (!idClient) {
+    return res.status(401).json({ succes: false, code: 401, message: 'Authentification requise.', donnees: null, timestamp: new Date().toISOString() });
+  }
+  try {
+    const rapide = await tryClientAlertsFromSupabase(idClient, req.query);
+    if (rapide) return res.json(rapide);
+  } catch (err) {
+    console.warn('[Chantier 2] Echec de la lecture rapide (alertes client), repli sur Apps Script :', err);
+  }
+  const apiResponse = await forwardToAppsScript(req, '/client/alerts');
+  return res.status(apiResponse.code || 200).json(apiResponse);
+});
+
+app.get('/api/client/alerts/count', async (req: Request, res: Response) => {
+  const idClient = await resoudreClient(req);
+  if (!idClient) {
+    return res.status(401).json({ succes: false, code: 401, message: 'Authentification requise.', donnees: null, timestamp: new Date().toISOString() });
+  }
+  try {
+    const rapide = await tryClientAlertsCountFromSupabase(idClient);
+    if (rapide) return res.json(rapide);
+  } catch (err) {
+    console.warn('[Chantier 2] Echec de la lecture rapide (compteurs client), repli sur Apps Script :', err);
+  }
+  const apiResponse = await forwardToAppsScript(req, '/client/alerts/count');
   return res.status(apiResponse.code || 200).json(apiResponse);
 });
 
