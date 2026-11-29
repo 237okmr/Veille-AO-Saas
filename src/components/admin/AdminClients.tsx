@@ -246,7 +246,7 @@ export const AdminClients: React.FC = () => {
 
                   <td className="py-3.5 px-4">
                     <span className="font-mono font-bold text-teal-700 dark:text-teal-400">
-                      {c.seuilScore ? `${c.seuilScore}%` : 'Standard'}
+                      {c.seuilScore ? `${Number(c.seuilScore).toFixed(1)} / 5` : 'Standard'}
                     </span>
                   </td>
 
