@@ -30,7 +30,7 @@ function saasParserDateLimite(dateLimiteStr) {
   const s = String(dateLimiteStr).replace(/^['~]/, "").split(" ")[0];
   const parts = s.split("-");
   if (parts.length !== 3) return null;
-  const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
+  const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), 23, 59, 59);
   return isNaN(d.getTime()) ? null : d;
 }
 
