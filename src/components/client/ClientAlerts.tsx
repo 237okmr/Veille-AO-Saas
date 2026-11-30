@@ -216,8 +216,10 @@ export const ClientAlerts: React.FC = () => {
     }
   };
 
-  const formatFcfa = (val: number) => {
-    return new Intl.NumberFormat('fr-FR').format(val) + ' FCFA';
+  const formatFcfa = (val?: number | string) => {
+    if (val === null || val === undefined || val === '') return 'Non précisé';
+    if (typeof val === 'number') return new Intl.NumberFormat('fr-FR').format(val) + ' FCFA';
+    return val.trim() || 'Non précisé';
   };
 
   const formatDate = (iso: string) => {
@@ -588,7 +590,7 @@ export const ClientAlerts: React.FC = () => {
                     <span className="font-medium text-slate-700 dark:text-slate-300">{alert.maitreOuvrage}</span>
                   </div>
                   <div className="flex items-center gap-1.5 font-mono font-bold text-slate-900 dark:text-slate-200">
-                    <span>{formatFcfa(alert.montantEstime)}</span>
+                    <span>{formatFcfa(alert.montant)}</span>
                   </div>
                   <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
                     <Clock className="w-3.5 h-3.5" />

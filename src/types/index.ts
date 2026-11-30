@@ -207,7 +207,9 @@ export interface TenderAlert {
   maitreOuvrage: string;
   region: string;
   procedure: string;
-  montantEstime: number;
+  // Le backend (Apps Script et Supabase) envoie le montant tel que stocké dans TOUS_AO : un
+  // texte déjà formaté (ex. "45 000 000 FCFA"), pas un nombre propre.
+  montant: string;
   datePublication: string;
   dateLimite: string;
   scoreMatch: number;

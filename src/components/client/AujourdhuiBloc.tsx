@@ -27,7 +27,9 @@ export const AujourdhuiBloc: React.FC<AujourdhuiBlocProps> = ({
   onSelectAlert,
   onNavigate
 }) => {
-  const formatFcfa = (val: number) => {
+  const formatFcfa = (val?: number | string) => {
+    if (val === null || val === undefined || val === '') return 'Non précisé';
+    if (typeof val !== 'number') return val.trim() || 'Non précisé';
     if (!val) return '0 FCFA';
     if (val >= 1_000_000_000) {
       return (val / 1_000_000_000).toFixed(2) + ' Md FCFA';
@@ -175,7 +177,7 @@ export const AujourdhuiBloc: React.FC<AujourdhuiBlocProps> = ({
                           <span className="truncate">{alert.maitreOuvrage}</span>
                         </div>
                         <div className="font-mono font-semibold text-slate-900 shrink-0">
-                          {formatFcfa(alert.montantEstime)}
+                          {formatFcfa(alert.montant)}
                         </div>
                       </div>
                     </button>
@@ -259,7 +261,7 @@ export const AujourdhuiBloc: React.FC<AujourdhuiBlocProps> = ({
                           <span className="truncate">{alert.maitreOuvrage}</span>
                         </div>
                         <div className="font-mono font-semibold text-slate-900 shrink-0">
-                          {formatFcfa(alert.montantEstime)}
+                          {formatFcfa(alert.montant)}
                         </div>
                       </div>
                     </button>

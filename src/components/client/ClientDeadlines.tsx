@@ -114,7 +114,11 @@ export const ClientDeadlines: React.FC = () => {
     return 'border-slate-200 bg-slate-50/70 text-slate-700';
   };
 
-  const formatFcfa = (val: number) => new Intl.NumberFormat('fr-FR').format(val) + ' FCFA';
+  const formatFcfa = (val?: number | string) => {
+    if (val === null || val === undefined || val === '') return 'Non précisé';
+    if (typeof val === 'number') return new Intl.NumberFormat('fr-FR').format(val) + ' FCFA';
+    return val.trim() || 'Non précisé';
+  };
 
   return (
     <div className="p-4 sm:p-6 space-y-6 max-w-4xl mx-auto">
@@ -205,7 +209,7 @@ export const ClientDeadlines: React.FC = () => {
                       <div className="flex items-center gap-3 shrink-0">
                         {jours !== null && jours <= 2 && <AlertTriangle className="w-4 h-4 text-rose-600" />}
                         <span className="text-xs font-bold font-mono text-slate-900">
-                          {formatFcfa(alert.montantEstime)}
+                          {formatFcfa(alert.montant)}
                         </span>
                         <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold font-mono bg-teal-50 text-teal-800 border border-teal-200">
                           <Sparkles className="w-3 h-3 text-teal-600" />

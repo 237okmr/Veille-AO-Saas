@@ -158,7 +158,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) 
       .sort((a, b) => (b.scoreMatch ?? 0) - (a.scoreMatch ?? 0));
   }, [activeAlerts]);
 
-  const formatFcfa = (val: number) => {
+  const formatFcfa = (val?: number | string) => {
+    if (val === null || val === undefined || val === '') return 'Non précisé';
+    if (typeof val !== 'number') return val.trim() || 'Non précisé';
     if (!val) return '0 FCFA';
     if (val >= 1000000000) {
       return (val / 1000000000).toFixed(2) + ' Md FCFA';
@@ -475,7 +477,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) 
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
                         <span className="font-mono font-semibold text-slate-900">
-                          {formatFcfa(alert.montantEstime)}
+                          {formatFcfa(alert.montant)}
                         </span>
                         <span className="text-amber-700 font-medium">
                           Limite : {formaterDateDouala(alert.dateLimite)}

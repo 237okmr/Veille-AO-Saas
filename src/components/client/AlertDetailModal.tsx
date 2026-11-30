@@ -240,8 +240,10 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
     }
   };
 
-  const formatFcfa = (val: number) => {
-    return new Intl.NumberFormat('fr-FR').format(val) + ' FCFA';
+  const formatFcfa = (val?: number | string) => {
+    if (val === null || val === undefined || val === '') return 'Non précisé';
+    if (typeof val === 'number') return new Intl.NumberFormat('fr-FR').format(val) + ' FCFA';
+    return val.trim() || 'Non précisé';
   };
 
   const formatDate = (iso: string) => {
@@ -412,7 +414,7 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
                 <span>Budget Estimé</span>
               </div>
               <p className="text-[0.9375rem] font-bold font-mono text-slate-900 tabular-nums">
-                {formatFcfa(alert.montantEstime)}
+                {formatFcfa(alert.montant)}
               </p>
             </div>
 
