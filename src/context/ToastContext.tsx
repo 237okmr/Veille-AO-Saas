@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import { CheckCircle2, AlertCircle, Info, AlertTriangle, X } from 'lucide-react';
 
 export type ToastType = 'success' | 'error' | 'info' | 'warning';
@@ -47,8 +47,17 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const info = useCallback((title: string, message?: string) => showToast('info', title, message), [showToast]);
   const warning = useCallback((title: string, message?: string) => showToast('warning', title, message, 5000), [showToast]);
 
+  // Mémorisé : sans ce useMemo, cet objet est recréé à chaque rendu (y compris quand un toast
+  // apparaît ou disparaît), ce qui change la référence que useToast() renvoie à tous ses
+  // consommateurs. Un effet qui dépend de ce contexte (ex. AuthContext) se relance alors en
+  // boucle à chaque toast affiché ou retiré, même sans rapport avec l'authentification.
+  const value = useMemo(
+    () => ({ showToast, success, error, info, warning }),
+    [showToast, success, error, info, warning]
+  );
+
   return (
-    <ToastContext.Provider value={{ showToast, success, error, info, warning }}>
+    <ToastContext.Provider value={value}>
       {children}
       {/* Toast container */}
       <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2.5 max-w-md w-full pointer-events-none px-4 sm:px-0">
