@@ -85,6 +85,13 @@ export interface ClientProfile {
   factures?: ClientInvoice[];
 }
 
+export interface DescriptionProposee {
+  description: string;
+  tronque: boolean;
+  sources: { site: boolean; pdf: boolean };
+  avertissementPdf?: string | null;
+}
+
 export interface ClientEnrichedProfile {
   idClient?: string;
   inclusions?: string[] | string;

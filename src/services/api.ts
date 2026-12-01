@@ -31,7 +31,8 @@ import {
   AdminAvisFacettes,
   AdminAvisParams,
   AdminAvisResponse,
-  EtatCompte
+  EtatCompte,
+  DescriptionProposee
 } from '../types';
 
 const TOKEN_KEY = 'cam_marches_token';
@@ -210,6 +211,14 @@ export const api = {
   regenerateAiProfile: () =>
     request<ClientProfile>('/client/profile/regenerate', {
       method: 'POST'
+    }),
+
+  proposerDescriptionIA: (pdfBase64?: string, pdfNomFichier?: string, pdfMimeType?: string) =>
+    request<DescriptionProposee>('/client/profile/proposer-description', {
+      method: 'POST',
+      body: JSON.stringify(
+        pdfBase64 ? { pdfBase64, pdfNomFichier, pdfMimeType } : {}
+      )
     }),
 
   getPreferences: () => request<ClientPreferences>('/client/preferences'),
