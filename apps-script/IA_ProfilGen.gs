@@ -956,6 +956,58 @@ function iapgProposerDescription(nomEntreprise, contenuSite, contenuPdf, apiKey,
 }
 
 // ============================================================================
+// LECTURE D'UN PDF FOURNI PAR LE CLIENT (LOT 2 — V1.0)
+// ---------------------------------------------------------------------------
+// Convertit un PDF en Google Doc temporaire (service avancé Drive API,
+// activé le 01/12/2026) le temps d'en lire le texte, puis supprime
+// IMMÉDIATEMENT ce document temporaire. Le PDF n'est jamais conservé.
+// ============================================================================
+
+const PDF_TAILLE_MAX_OCTETS = 20 * 1024 * 1024; // 20 Mo, même limite que le front
+
+/**
+ * Extrait le texte d'un PDF (blob) via conversion temporaire en Google Doc.
+ * Supprime systématiquement le document temporaire, même en cas d'échec.
+ *
+ * @param {Blob} blobPdf
+ * @return {{ok:boolean, texte:string, raison:string}}
+ */
+function iapgLireTextePdf(blobPdf) {
+  if (!blobPdf) {
+    return { ok: false, texte: "", raison: "Aucun fichier PDF fourni." };
+  }
+  if (blobPdf.getBytes().length > PDF_TAILLE_MAX_OCTETS) {
+    return { ok: false, texte: "", raison: "Fichier PDF trop volumineux (> 20 Mo)." };
+  }
+
+  let idFichierTemporaire = null;
+  try {
+    const metadata = {
+      name: "tmp_extraction_pdf_" + new Date().getTime(),
+      mimeType: MimeType.GOOGLE_DOCS
+    };
+    const fichierConverti = Drive.Files.create(metadata, blobPdf, { ocr: true, ocrLanguage: "fr" });
+    idFichierTemporaire = fichierConverti.id;
+
+    const doc = DocumentApp.openById(idFichierTemporaire);
+    const texte = doc.getBody().getText().trim();
+
+    if (!texte || texte.length < 20) {
+      return { ok: false, texte: "", raison: "PDF lu mais aucun texte exploitable (page scannée illisible ?)." };
+    }
+    return { ok: true, texte: texte, raison: "" };
+  } catch (e) {
+    Logger.log("[PDF] Exception : " + e.message);
+    return { ok: false, texte: "", raison: "Exception à la lecture du PDF : " + e.message };
+  } finally {
+    if (idFichierTemporaire) {
+      try { Drive.Files.remove(idFichierTemporaire); }
+      catch (e2) { Logger.log("[PDF] ⚠ Échec suppression du fichier temporaire " + idFichierTemporaire + " : " + e2.message); }
+    }
+  }
+}
+
+// ============================================================================
 // PIPELINE COMPLET PAR CLIENT
 // ============================================================================
 
@@ -1479,4 +1531,41 @@ function iapgTesterProposerDescription() {
   Logger.log("Texte proposé :");
   Logger.log(resultat.texte);
   Logger.log("Appels Gemini : " + metriques.appelsGemini);
+}
+
+/**
+ * TEST LOT 2 — aucune écriture, aucun e-mail, aucun appel Gemini (teste
+ * uniquement la lecture du PDF). Télécharge un PDF de test public et vérifie
+ * que le texte en est extrait, puis que le fichier temporaire est bien
+ * supprimé de Drive.
+ */
+function iapgTesterLireTextePdf() {
+  Logger.log("=== TEST LECTURE PDF (LOT 2) ===");
+  const URL_PDF_TEST = "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf";
+
+  let blobPdf;
+  try {
+    const res = UrlFetchApp.fetch(URL_PDF_TEST, { muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) {
+      Logger.log("Téléchargement du PDF de test en échec (HTTP " + res.getResponseCode() + ").");
+      return;
+    }
+    blobPdf = res.getBlob().setContentType("application/pdf");
+  } catch (e) {
+    Logger.log("Exception au téléchargement du PDF de test : " + e.message);
+    return;
+  }
+
+  Logger.log("PDF de test téléchargé : " + blobPdf.getBytes().length + " octets.");
+
+  const resultat = iapgLireTextePdf(blobPdf);
+  Logger.log("---");
+  Logger.log("Statut : " + (resultat.ok ? "SUCCÈS" : "ÉCHEC"));
+  if (!resultat.ok) {
+    Logger.log("Raison : " + resultat.raison);
+    return;
+  }
+  Logger.log("Longueur du texte extrait : " + resultat.texte.length + " car.");
+  Logger.log("Extrait : " + resultat.texte.substring(0, 300));
+  Logger.log("(Vérifier dans Drive que le fichier temporaire tmp_extraction_pdf_… n'y est plus.)");
 }
