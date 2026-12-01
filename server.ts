@@ -375,9 +375,6 @@ async function estAdministrateur(req: Request): Promise<boolean> {
 // Résout l'idClient du titulaire du jeton (en-tête Authorization uniquement), via /auth/verify.
 // Même logique de cache que estAdministrateur : 60 s si résolu, 15 s si non, pour ne pas
 // solliciter Apps Script à chaque appel.
-// DIAGNOSTIC TEMPORAIRE (à retirer une fois le point 7 confirmé résolu) : dernier échec de
-// resoudreClient, pour comprendre pourquoi une session pourtant valide est refusée.
-let dernierEchecVerification: any = null;
 const clientCache = new Map<string, { idClient: string | null; exp: number }>();
 // Même principe de partage des appels en vol que pour estAdministrateur : évite qu'un lot
 // d'écrans client chargés juste après la connexion (dashboard, régions, procédures, chronologie,
@@ -411,15 +408,10 @@ async function resoudreClient(req: Request): Promise<string | null> {
         );
         if (rep && rep.succes === true && rep.donnees && rep.donnees.idClient) {
           idClient = String(rep.donnees.idClient);
-        } else {
-          dernierEchecVerification = { quand: new Date().toISOString(), rep };
         }
-      } else {
-        dernierEchecVerification = { quand: new Date().toISOString(), rep: 'isRealApiConfigured() = false' };
       }
-    } catch (err: any) {
+    } catch {
       idClient = null;
-      dernierEchecVerification = { quand: new Date().toISOString(), erreur: err?.message || String(err), pile: err?.stack };
     }
 
     if (clientCache.size >= 500) clientCache.clear();
@@ -434,12 +426,6 @@ async function resoudreClient(req: Request): Promise<string | null> {
     clientEnVol.delete(token);
   }
 }
-
-// DIAGNOSTIC TEMPORAIRE (à retirer une fois le point 7 confirmé résolu) : aucune authentification
-// requise exprès, pour pouvoir le lire sans jeton. Ne renvoie jamais de jeton ni de mot de passe.
-app.get('/api/_debug/dernier-echec-verification', (_req: Request, res: Response) => {
-  res.json({ succes: true, code: 200, donnees: dernierEchecVerification, timestamp: new Date().toISOString() });
-});
 
 function scanSourceForDirectCalls(): Array<{ file: string; line: number; snippet: string }> {
   const results: Array<{ file: string; line: number; snippet: string }> = [];
