@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
-import { ClientProfile as ClientProfileType, CAMEROON_REGIONS, CAMEROON_PROCEDURES } from '../../types';
+import { ClientProfile as ClientProfileType, DescriptionProposee, CAMEROON_REGIONS, CAMEROON_PROCEDURES } from '../../types';
 import {
   Building2,
   Sparkles,
@@ -14,7 +14,9 @@ import {
   ShieldCheck,
   Tag,
   Plus,
-  Trash2
+  Trash2,
+  Wand2,
+  Paperclip
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { formaterDateDouala } from '../../utils/dates';
@@ -42,6 +44,9 @@ export const ClientProfile: React.FC = () => {
   const [seuilScore, setSeuilScore] = useState<number>(70);
   const [promptMetier, setPromptMetier] = useState('');
   const [siteWeb, setSiteWeb] = useState('');
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [proposingDescription, setProposingDescription] = useState(false);
+  const [proposition, setProposition] = useState<DescriptionProposee | null>(null);
 
   useEffect(() => {
     loadProfile();
@@ -132,6 +137,49 @@ export const ClientProfile: React.FC = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const PDF_MAX_OCTETS = 20 * 1024 * 1024;
+
+  const handlePdfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    if (file && file.size > PDF_MAX_OCTETS) {
+      toast.error('Fichier trop volumineux', 'Le PDF ne doit pas dépasser 20 Mo.');
+      e.target.value = '';
+      return;
+    }
+    setPdfFile(file);
+  };
+
+  const fileToBase64 = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(((reader.result as string) || '').split(',')[1] || '');
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+
+  const handleProposerDescription = async () => {
+    setProposingDescription(true);
+    setProposition(null);
+    try {
+      const pdfBase64 = pdfFile ? await fileToBase64(pdfFile) : undefined;
+      const res = await api.proposerDescriptionIA(pdfBase64, pdfFile?.name, pdfFile?.type);
+      if (res.donnees) {
+        setProposition(res.donnees);
+      }
+    } catch (err: any) {
+      toast.error('Proposition impossible', err.message);
+    } finally {
+      setProposingDescription(false);
+    }
+  };
+
+  const handleUtiliserProposition = () => {
+    if (!proposition) return;
+    setPromptMetier(proposition.description);
+    setProposition(null);
+    toast.success('Proposition appliquée', 'Vérifiez le texte puis cliquez sur « Enregistrer la description ».');
   };
 
   const handleRegenerateAi = async () => {
@@ -357,6 +405,79 @@ export const ClientProfile: React.FC = () => {
             <span>{regenerating ? 'Actualisation...' : 'Actualiser les critères'}</span>
           </button>
         </div>
+
+        {/* Proposition automatique de description, à partir du site web et/ou d'un PDF */}
+        <div className="p-3 rounded-xl border border-dashed border-amber-300 bg-white/60 space-y-2">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <button
+              type="button"
+              onClick={handleProposerDescription}
+              disabled={proposingDescription}
+              className="flex items-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
+            >
+              <Wand2 className={`w-4 h-4 ${proposingDescription ? 'animate-pulse' : ''}`} />
+              <span>{proposingDescription ? 'Génération en cours...' : 'Proposer une description'}</span>
+            </button>
+            <label className="flex items-center gap-2 py-2 px-3 rounded-lg text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 cursor-pointer">
+              <Paperclip className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate max-w-[180px]">
+                {pdfFile ? pdfFile.name : 'Joindre un PDF (optionnel, 20 Mo max)'}
+              </span>
+              <input type="file" accept="application/pdf" className="hidden" onChange={handlePdfChange} />
+            </label>
+            {pdfFile && (
+              <button
+                type="button"
+                onClick={() => setPdfFile(null)}
+                className="text-[11px] text-slate-400 hover:text-slate-600 underline cursor-pointer"
+              >
+                retirer
+              </button>
+            )}
+          </div>
+          <p className="text-[11px] text-slate-500">
+            Utilise le site web renseigné ci-dessous et/ou le PDF joint pour vous proposer un texte de description, à vérifier avant de l'utiliser.
+          </p>
+        </div>
+
+        {proposition && (
+          <div className="p-4 rounded-xl border border-teal-300 bg-teal-50/60 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-teal-900">Proposition générée</span>
+              <span className="text-[11px] text-teal-700">
+                {proposition.sources.site && proposition.sources.pdf
+                  ? 'Site web + PDF'
+                  : proposition.sources.pdf
+                  ? 'PDF'
+                  : 'Site web'}
+                {proposition.tronque ? ' · raccourcie' : ''}
+              </span>
+            </div>
+            <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">{proposition.description}</p>
+            {proposition.avertissementPdf && (
+              <p className="text-[11px] text-amber-700">
+                ⚠ Le PDF n'a pas pu être utilisé : {proposition.avertissementPdf}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleUtiliserProposition}
+                className="flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                Utiliser cette proposition
+              </button>
+              <button
+                type="button"
+                onClick={() => setProposition(null)}
+                className="py-1.5 px-3 rounded-lg text-xs font-medium text-slate-600 hover:bg-white/60 transition-colors cursor-pointer"
+              >
+                Ignorer
+              </button>
+            </div>
+          </div>
+        )}
 
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1.5">
