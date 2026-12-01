@@ -216,7 +216,10 @@ async function executeForwardRequest(req: Request, targetRoute: string, timeoutM
 
   // IP reelle du client (jamais celle fournie par l'appelant) : Apps Script la lit via
   // e.parameter.ip (saasExtraireIp) pour journaliser les sessions et les audits.
-  urlObj.searchParams.set('ip', (req.ip || req.socket.remoteAddress || '').trim());
+  // req.socket est absent sur la requete factice construite par estAdministrateur/resoudreClient
+  // pour revalider un jeton : sans l'optionnel ici, cette ligne plantait a chaque appel (l'erreur
+  // etait avalee silencieusement plus haut, donc le jeton semblait toujours invalide).
+  urlObj.searchParams.set('ip', (req.ip || req.socket?.remoteAddress || '').trim());
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
