@@ -1541,7 +1541,7 @@ function iapgTesterProposerDescription() {
  */
 function iapgTesterLireTextePdf() {
   Logger.log("=== TEST LECTURE PDF (LOT 2) ===");
-  const URL_PDF_TEST = "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf";
+  const URL_PDF_TEST = "https://www.africau.edu/images/default/sample.pdf";
 
   let blobPdf;
   try {
