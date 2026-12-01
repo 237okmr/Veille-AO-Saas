@@ -1,5 +1,5 @@
 import React from 'react';
-import { LucideIcon } from 'lucide-react';
+import { LucideIcon, ChevronRight } from 'lucide-react';
 import { Card } from './Card';
 
 export type KpiTone = 'neutre' | 'ok' | 'attention';
@@ -39,8 +39,9 @@ export const KpiCard: React.FC<KpiCardProps> = ({
     <div className="flex flex-col justify-between h-full space-y-3">
       {/* Top row: Label & Icon */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[0.875rem] text-discret font-medium truncate">
+        <span className="flex items-center gap-1 text-[0.875rem] text-discret font-medium truncate">
           {label}
+          {isClickable && <ChevronRight className="w-3.5 h-3.5 text-teal shrink-0" aria-hidden="true" />}
         </span>
         {Icon && (
           <div className="w-8 h-8 rounded-lg bg-teal-50 flex items-center justify-center shrink-0">

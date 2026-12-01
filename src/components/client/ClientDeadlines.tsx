@@ -38,7 +38,11 @@ const doualaLongDateFormatter = new Intl.DateTimeFormat('fr-FR', {
   year: 'numeric'
 });
 
-export const ClientDeadlines: React.FC = () => {
+interface ClientDeadlinesProps {
+  onNavigate?: (view: string) => void;
+}
+
+export const ClientDeadlines: React.FC<ClientDeadlinesProps> = ({ onNavigate }) => {
   const [alerts, setAlerts] = useState<TenderAlert[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedAlert, setSelectedAlert] = useState<TenderAlert | null>(null);
@@ -148,8 +152,22 @@ export const ClientDeadlines: React.FC = () => {
           ))}
         </div>
       ) : allGroups.length === 0 ? (
-        <div className="p-8 rounded-2xl border border-slate-200 bg-white text-center text-sm text-slate-500">
-          Aucune échéance à venir pour le moment.
+        <div className="p-8 rounded-2xl border border-slate-200 bg-white text-center space-y-3">
+          <p className="text-sm font-semibold text-slate-700">
+            Aucune échéance à venir pour le moment.
+          </p>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
+            Soit aucun avis actif ne correspond encore à vos critères, soit la dernière collecte n'a rien trouvé à vous proposer. Vous pouvez élargir vos critères de veille (régions, procédures, score minimum).
+          </p>
+          {onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('client-profile')}
+              className="inline-flex items-center gap-1.5 py-2 px-4 min-h-[44px] rounded-xl text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors cursor-pointer"
+            >
+              Revoir mes critères de veille
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-6">

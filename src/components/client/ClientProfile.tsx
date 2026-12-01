@@ -222,10 +222,26 @@ export const ClientProfile: React.FC = () => {
         </p>
       </div>
 
+      {/* Sommaire : liens rapides vers chaque section de la page */}
+      <nav aria-label="Sections de la page" className="flex flex-wrap gap-2 text-xs">
+        <a href="#profil-informations" className="py-1.5 px-3 rounded-lg font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors">
+          Informations
+        </a>
+        <a href="#profil-regions" className="py-1.5 px-3 rounded-lg font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors">
+          Régions
+        </a>
+        <a href="#profil-procedures" className="py-1.5 px-3 rounded-lg font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors">
+          Procédures
+        </a>
+        <a href="#profil-description" className="py-1.5 px-3 rounded-lg font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors">
+          Description métier
+        </a>
+      </nav>
+
       {/* Main Form */}
       <form onSubmit={handleSaveGeneral} className="space-y-6">
         {/* Section 1: Informations Générales */}
-        <div className="p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4">
+        <div id="profil-informations" className="p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4 scroll-mt-4">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900 pb-2 border-b border-slate-100">
             <Building2 className="w-4 h-4 text-teal-700" />
             <span>Informations de l'entreprise</span>
@@ -309,7 +325,7 @@ export const ClientProfile: React.FC = () => {
         </div>
 
         {/* Section 2: Régions cibles au Cameroun */}
-        <div className="p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4">
+        <div id="profil-regions" className="p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4 scroll-mt-4">
           <div className="flex items-center justify-between pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <MapPin className="w-4 h-4 text-teal-700" />
@@ -343,7 +359,7 @@ export const ClientProfile: React.FC = () => {
         </div>
 
         {/* Section 3: Types de procédures autorisées */}
-        <div className="p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4">
+        <div id="profil-procedures" className="p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4 scroll-mt-4">
           <div className="flex items-center justify-between pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <FileText className="w-4 h-4 text-teal-700" />
@@ -392,7 +408,7 @@ export const ClientProfile: React.FC = () => {
       </form>
 
       {/* Section 4: Prompt Métier & Analyse Sémantique */}
-      <div className="p-5 rounded-2xl border border-amber-200/80 bg-amber-50/20 shadow-xs space-y-4">
+      <div id="profil-description" className="p-5 rounded-2xl border border-amber-200/80 bg-amber-50/20 shadow-xs space-y-4 scroll-mt-4">
         <div className="flex items-center gap-2 text-sm font-bold text-slate-900 pb-2 border-b border-amber-200/60">
           <Sparkles className="w-4 h-4 text-amber-500" />
           <span>Description Métier & Synthèse Sémantique</span>

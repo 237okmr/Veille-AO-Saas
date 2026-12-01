@@ -101,7 +101,7 @@ export const AppLayout: React.FC = () => {
       case 'client-preferences':
         return <ClientPreferences />;
       case 'client-deadlines':
-        return <ClientDeadlines />;
+        return <ClientDeadlines onNavigate={handleNavigate} />;
       case 'client-account':
         return <ClientAccount />;
 

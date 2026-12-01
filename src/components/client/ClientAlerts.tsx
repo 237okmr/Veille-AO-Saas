@@ -423,7 +423,12 @@ export const ClientAlerts: React.FC = () => {
         {/* Second Row: Min score slider & Unread checkbox & reset */}
         <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-100 text-xs">
           <div className="flex items-center gap-3">
-            <span className="text-slate-500">Score minimum :</span>
+            <span
+              className="text-slate-500"
+              title="Le score de pertinence mesure la correspondance entre un avis et votre profil d'entreprise"
+            >
+              Score minimum :
+            </span>
             <input
               type="range"
               min="0"
@@ -541,7 +546,9 @@ export const ClientAlerts: React.FC = () => {
                       <span>{alert.region}</span>
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>Procédure {alert.procedure}</span>
+                    <span title={CAMEROON_PROCEDURES.find((p) => p.code === alert.procedure)?.label || undefined}>
+                      Procédure {alert.procedure}
+                    </span>
                     {!alert.lu && (
                       <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500 text-white">
                         NOUVEAU
@@ -556,19 +563,28 @@ export const ClientAlerts: React.FC = () => {
                 {/* Score badge */}
                 <div className="flex items-center gap-2 shrink-0">
                   {alert.decision === 'GO' && (
-                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    <span
+                      title="Décision : vous avez marqué cet avis comme à poursuivre"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
+                    >
                       <CheckCircle className="w-3 h-3" />
                       GO
                     </span>
                   )}
                   {alert.decision === 'NOGO' && (
-                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                    <span
+                      title="Décision : vous avez marqué cet avis comme à ne pas poursuivre"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
+                    >
                       <XCircle className="w-3 h-3" />
                       NO-GO
                     </span>
                   )}
                   <div className="text-right">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold font-mono bg-teal-50 text-teal-800 border border-teal-200">
+                    <span
+                      title="Score de pertinence : correspondance calculée entre cet avis et votre profil d'entreprise"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold font-mono bg-teal-50 text-teal-800 border border-teal-200"
+                    >
                       <Sparkles className="w-3.5 h-3.5 text-teal-600" />
                       <span>{alert.scoreMatch}%</span>
                     </span>
