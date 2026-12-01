@@ -317,6 +317,11 @@ async function forwardToAppsScript(req: Request, targetRoute: string) {
 // jamais dans l'adresse). Résultat gardé 60 s (accepté) ou 15 s (refusé) pour ne pas solliciter
 // Apps Script à chaque appel. Sans en-tête, aucun appel à Apps Script n'est fait.
 const adminCache = new Map<string, { ok: boolean; exp: number }>();
+// Appels /auth/verify déjà en vol par jeton : plusieurs requêtes (ex. plusieurs écrans qui se
+// chargent juste après la connexion) partagent le même appel à Apps Script au lieu d'en relancer
+// un chacune, ce qui évitait aussi de retomber plusieurs fois de suite sur une session tout juste
+// écrite (et pas forcément encore relisible) dans la feuille SAAS_SESSIONS.
+const adminEnVol = new Map<string, Promise<boolean>>();
 let verifsAdminFenetre = { debut: 0, n: 0 };
 async function estAdministrateur(req: Request): Promise<boolean> {
   const auth = req.headers.authorization;
@@ -327,35 +332,51 @@ async function estAdministrateur(req: Request): Promise<boolean> {
   const cached = adminCache.get(token);
   if (cached && cached.exp > Date.now()) return cached.ok;
 
-  // Plafond : au plus 20 vérifications par minute auprès d'Apps Script (les réponses en cache ne
-  // comptent pas), pour qu'une série de faux jetons ne consomme pas le quota d'Apps Script.
-  const maintenant = Date.now();
-  if (maintenant - verifsAdminFenetre.debut > 60_000) verifsAdminFenetre = { debut: maintenant, n: 0 };
-  if (verifsAdminFenetre.n >= 20) return false;
-  verifsAdminFenetre.n++;
+  const dejaEnVol = adminEnVol.get(token);
+  if (dejaEnVol) return dejaEnVol;
 
-  let ok = false;
-  try {
-    if (isRealApiConfigured()) {
-      const rep = await forwardToAppsScript(
-        { method: 'GET', query: {}, headers: { authorization: `Bearer ${token}` } } as any,
-        '/auth/verify'
-      );
-      ok = Boolean(rep && rep.succes === true && rep.donnees && rep.donnees.role === 'ADMIN');
+  const appel = (async () => {
+    // Plafond : au plus 20 vérifications par minute auprès d'Apps Script (les réponses en cache ou
+    // déjà en vol ne comptent pas), pour qu'une série de faux jetons ne consomme pas le quota.
+    const maintenant = Date.now();
+    if (maintenant - verifsAdminFenetre.debut > 60_000) verifsAdminFenetre = { debut: maintenant, n: 0 };
+    if (verifsAdminFenetre.n >= 20) return false;
+    verifsAdminFenetre.n++;
+
+    let ok = false;
+    try {
+      if (isRealApiConfigured()) {
+        const rep = await forwardToAppsScript(
+          { method: 'GET', query: {}, headers: { authorization: `Bearer ${token}` } } as any,
+          '/auth/verify'
+        );
+        ok = Boolean(rep && rep.succes === true && rep.donnees && rep.donnees.role === 'ADMIN');
+      }
+    } catch {
+      ok = false;
     }
-  } catch {
-    ok = false;
-  }
 
-  if (adminCache.size >= 500) adminCache.clear();
-  adminCache.set(token, { ok, exp: Date.now() + (ok ? 60_000 : 15_000) });
-  return ok;
+    if (adminCache.size >= 500) adminCache.clear();
+    adminCache.set(token, { ok, exp: Date.now() + (ok ? 60_000 : 15_000) });
+    return ok;
+  })();
+
+  adminEnVol.set(token, appel);
+  try {
+    return await appel;
+  } finally {
+    adminEnVol.delete(token);
+  }
 }
 
 // Résout l'idClient du titulaire du jeton (en-tête Authorization uniquement), via /auth/verify.
 // Même logique de cache que estAdministrateur : 60 s si résolu, 15 s si non, pour ne pas
 // solliciter Apps Script à chaque appel.
 const clientCache = new Map<string, { idClient: string | null; exp: number }>();
+// Même principe de partage des appels en vol que pour estAdministrateur : évite qu'un lot
+// d'écrans client chargés juste après la connexion (dashboard, régions, procédures, chronologie,
+// top MO, alertes, compteur) relance chacun son propre /auth/verify sur un jeton tout juste émis.
+const clientEnVol = new Map<string, Promise<string | null>>();
 let verifsClientFenetre = { debut: 0, n: 0 };
 async function resoudreClient(req: Request): Promise<string | null> {
   const auth = req.headers.authorization;
@@ -366,29 +387,41 @@ async function resoudreClient(req: Request): Promise<string | null> {
   const cached = clientCache.get(token);
   if (cached && cached.exp > Date.now()) return cached.idClient;
 
-  const maintenant = Date.now();
-  if (maintenant - verifsClientFenetre.debut > 60_000) verifsClientFenetre = { debut: maintenant, n: 0 };
-  if (verifsClientFenetre.n >= 20) return null;
-  verifsClientFenetre.n++;
+  const dejaEnVol = clientEnVol.get(token);
+  if (dejaEnVol) return dejaEnVol;
 
-  let idClient: string | null = null;
-  try {
-    if (isRealApiConfigured()) {
-      const rep = await forwardToAppsScript(
-        { method: 'GET', query: {}, headers: { authorization: `Bearer ${token}` } } as any,
-        '/auth/verify'
-      );
-      if (rep && rep.succes === true && rep.donnees && rep.donnees.idClient) {
-        idClient = String(rep.donnees.idClient);
+  const appel = (async () => {
+    const maintenant = Date.now();
+    if (maintenant - verifsClientFenetre.debut > 60_000) verifsClientFenetre = { debut: maintenant, n: 0 };
+    if (verifsClientFenetre.n >= 20) return null;
+    verifsClientFenetre.n++;
+
+    let idClient: string | null = null;
+    try {
+      if (isRealApiConfigured()) {
+        const rep = await forwardToAppsScript(
+          { method: 'GET', query: {}, headers: { authorization: `Bearer ${token}` } } as any,
+          '/auth/verify'
+        );
+        if (rep && rep.succes === true && rep.donnees && rep.donnees.idClient) {
+          idClient = String(rep.donnees.idClient);
+        }
       }
+    } catch {
+      idClient = null;
     }
-  } catch {
-    idClient = null;
-  }
 
-  if (clientCache.size >= 500) clientCache.clear();
-  clientCache.set(token, { idClient, exp: Date.now() + (idClient ? 60_000 : 15_000) });
-  return idClient;
+    if (clientCache.size >= 500) clientCache.clear();
+    clientCache.set(token, { idClient, exp: Date.now() + (idClient ? 60_000 : 15_000) });
+    return idClient;
+  })();
+
+  clientEnVol.set(token, appel);
+  try {
+    return await appel;
+  } finally {
+    clientEnVol.delete(token);
+  }
 }
 
 function scanSourceForDirectCalls(): Array<{ file: string; line: number; snippet: string }> {
