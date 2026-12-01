@@ -21,6 +21,7 @@
  *   POST /client/profile/prompt
  *   POST /client/profile/regenerate
  *   POST /client/profile/site
+ *   POST /client/profile/proposer-description
  *   GET  /client/preferences
  *   POST /client/preferences
  *   POST /client/account/update
@@ -240,6 +241,7 @@ function saasRouterClient(r, methode, payload, user, e) {
   if (route === "/profile/prompt" && methode === "POST")    return saasClientUpdatePrompt(payload, user, e);
   if (route === "/profile/regenerate" && methode === "POST")return saasClientRegenerateProfile(user, e);
   if (route === "/profile/site" && methode === "POST")      return saasClientUpdateSite(payload, user, e);
+  if (route === "/profile/proposer-description" && methode === "POST") return saasClientProposerDescription(payload, user, e);
 
   // --- Préférences ---
   if (route === "/preferences" && methode === "GET")  return saasClientGetPreferences(user, e);
@@ -464,6 +466,81 @@ function saasClientRegenerateProfile(user, e) {
   }, "Profil IA régénéré avec succès.", 200);
 }
 
+const SAAS_PROPOSER_DESC_PDF_MAX_B64 = Math.ceil((20 * 1024 * 1024) / 3) * 4; // 20 Mo encodés en base64
+
+/**
+ * 📄 SaaS_10_Client.gs — saasClientProposerDescription(payload, user, e)
+ * POST /client/profile/proposer-description
+ * Body optionnel : { pdfBase64, pdfNomFichier, pdfMimeType }
+ * Combine le site web déjà enregistré et un PDF optionnel pour proposer un texte
+ * de "Description Métier" via Gemini (IA_ProfilGen.gs). N'ÉCRIT RIEN dans
+ * CLIENTS : c'est au client de valider puis d'enregistrer via /client/profile/prompt.
+ */
+function saasClientProposerDescription(payload, user, e) {
+  if (typeof iapgProposerDescription !== "function") {
+    return saasErreur("Module de proposition de description absent (IA_ProfilGen.gs).", 501);
+  }
+
+  const client = saasLireClientComplet(user.idClient);
+  if (!client) return saasErreur("Profil client introuvable.", 404);
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const params = ss.getSheetByName(SHEET_PARAMS);
+  const apiKey = (typeof iagPremiereCleGemini === "function") ? iagPremiereCleGemini(params) : "";
+  if (!apiKey) return saasErreur("Clé Gemini absente ou invalide (PARAMETRES).", 500);
+
+  let contenuSite = "";
+  if (client.siteWeb) {
+    const rc = iagExplorerSite(client.siteWeb);
+    if (rc.ok) contenuSite = rc.texte;
+  }
+
+  let contenuPdf = "";
+  let pdfErreur = "";
+  if (payload.pdfBase64) {
+    if (String(payload.pdfBase64).length > SAAS_PROPOSER_DESC_PDF_MAX_B64) {
+      return saasErreur("Fichier PDF trop volumineux (> 20 Mo).", 400);
+    }
+    try {
+      const octets = Utilities.base64Decode(payload.pdfBase64);
+      const blob = Utilities.newBlob(octets, payload.pdfMimeType || "application/pdf",
+        payload.pdfNomFichier || "document.pdf");
+      const lecture = iapgLireTextePdf(blob);
+      if (lecture.ok) contenuPdf = lecture.texte;
+      else pdfErreur = lecture.raison;
+    } catch (errPdf) {
+      pdfErreur = "PDF illisible : " + errPdf.message;
+    }
+  }
+
+  if (!contenuSite && !contenuPdf) {
+    saasLogger(user.idUser, user.email, user.role, "PROPOSER_DESCRIPTION",
+      "Aucune source exploitable" + (pdfErreur ? " (PDF: " + pdfErreur + ")" : ""), saasExtraireIp(e), false);
+    return saasErreur("Aucune source exploitable : vérifiez le site web renseigné ou le PDF fourni." +
+      (pdfErreur ? " (" + pdfErreur + ")" : ""), 422);
+  }
+
+  const metriques = { appelsGemini: 0 };
+  const resultat = iapgProposerDescription(client.nom, contenuSite, contenuPdf, apiKey, metriques);
+
+  if (!resultat.ok) {
+    saasLogger(user.idUser, user.email, user.role, "PROPOSER_DESCRIPTION",
+      "Échec: " + resultat.raison, saasExtraireIp(e), false);
+    return saasErreur("Proposition impossible : " + resultat.raison, 422);
+  }
+
+  saasLogger(user.idUser, user.email, user.role, "PROPOSER_DESCRIPTION",
+    "Succès (" + resultat.texte.length + " car., site:" + (!!contenuSite) + ", pdf:" + (!!contenuPdf) + ")",
+    saasExtraireIp(e), true);
+
+  return saasReponse(true, {
+    description: resultat.texte,
+    tronque: resultat.tronque,
+    sources: { site: !!contenuSite, pdf: !!contenuPdf },
+    avertissementPdf: pdfErreur || null
+  }, "Proposition générée. Vérifiez-la avant de l'enregistrer.", 200);
+}
+
 // ---------------------------------------------------------------------------
 // HANDLERS — PRÉFÉRENCES
 // ---------------------------------------------------------------------------
@@ -679,6 +756,37 @@ function saasTesterSourcesFraicheur() {
     Logger.log("❌ Réponse inattendue.");
   }
   Logger.log("=================================================");
+}
+
+/**
+ * TEST LOT 3 — aucune écriture dans CLIENTS, aucun e-mail. Appelle la route
+ * complète avec l'utilisateur réel CLI_002 (sans PDF), pour vérifier le
+ * branchement routeur → handler → IA_ProfilGen.gs de bout en bout.
+ */
+function saasTesterProposerDescription() {
+  Logger.log("=== TEST ROUTE /client/profile/proposer-description (LOT 3) ===");
+  const ID_CLIENT_A_TESTER = "CLI_002";
+
+  const client = saasLireClientComplet(ID_CLIENT_A_TESTER);
+  if (!client) { Logger.log("Client introuvable."); return; }
+
+  const faux = {
+    idUser: "TEST", email: "test-lot3@local", role: "CLIENT",
+    idClient: ID_CLIENT_A_TESTER
+  };
+
+  const rep = saasClientProposerDescription({}, faux, null);
+  const parsed = JSON.parse(rep.getContent());
+
+  Logger.log("---");
+  Logger.log("Succès HTTP : " + parsed.succes);
+  if (!parsed.succes) {
+    Logger.log("Message : " + parsed.message);
+    return;
+  }
+  Logger.log("Sources utilisées : site=" + parsed.donnees.sources.site + ", pdf=" + parsed.donnees.sources.pdf);
+  Logger.log("Longueur : " + parsed.donnees.description.length + " car." + (parsed.donnees.tronque ? " (tronqué)" : ""));
+  Logger.log("Texte : " + parsed.donnees.description);
 }
 
 // ============================================================================
