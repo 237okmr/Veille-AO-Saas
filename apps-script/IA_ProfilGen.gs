@@ -833,6 +833,129 @@ function iagHacherProfilCompact(nom, promptMetier, inclusions, exclusions, moPri
 }
 
 // ============================================================================
+// PROPOSITION DE DESCRIPTION MÉTIER (LOT 1 — V1.0)
+// ---------------------------------------------------------------------------
+// Pour un client qui n'a pas encore rédigé sa "Description libre" : propose
+// un texte à partir du site web et/ou d'un PDF fournis. Ne lit/n'écrit JAMAIS
+// PROMPT_METIER_IA ni aucune autre colonne : la fonction appelante décide.
+// ============================================================================
+
+const PROFILE_DESC_MODEL = "gemini-3.5-flash-lite";
+const PROFILE_DESC_MAX_TOKENS = 512;
+const PROFILE_DESC_TEMPERATURE = 0.3;
+const PROFILE_DESC_CIBLE = 500;
+const PROFILE_DESC_PLAFOND = 700;
+const PROFILE_DESC_PLANCHER = 50;
+const PROFILE_DESC_SOURCE_MAX_CHARS = 12000;
+
+/**
+ * Propose un texte de "Description Métier" à partir du contenu du site web
+ * et/ou d'un PDF (déjà extraits en texte par l'appelant). N'appelle Gemini
+ * que si au moins une source exploitable est fournie.
+ *
+ * @param {string} nomEntreprise
+ * @param {string} contenuSite  texte déjà crawlé (iagExplorerSite) ou ""
+ * @param {string} contenuPdf   texte déjà extrait du PDF ou ""
+ * @param {string} apiKey
+ * @param {Object} [metriques]  compteur partagé { appelsGemini }
+ * @return {{ok:boolean, texte:string, tronque:boolean, raison:string}}
+ */
+function iapgProposerDescription(nomEntreprise, contenuSite, contenuPdf, apiKey, metriques) {
+  const site = (contenuSite || "").trim();
+  const pdf = (contenuPdf || "").trim();
+
+  if (!site && !pdf) {
+    return { ok: false, texte: "", tronque: false, raison: "Aucune source exploitable (ni site, ni PDF)." };
+  }
+  if (!apiKey || apiKey.length < 20) {
+    return { ok: false, texte: "", tronque: false, raison: "Clé Gemini absente ou invalide." };
+  }
+
+  let blocs = "";
+  if (site) blocs += "\n\nCONTENU DU SITE WEB :\n" + site.substring(0, PROFILE_DESC_SOURCE_MAX_CHARS) + "\n=== FIN SITE ===\n";
+  if (pdf) blocs += "\n\nCONTENU DU DOCUMENT PDF FOURNI :\n" + pdf.substring(0, PROFILE_DESC_SOURCE_MAX_CHARS) + "\n=== FIN PDF ===\n";
+
+  const prompt =
+    "Tu rédiges, à la place du client, une description de son activité pour " +
+    "une plateforme de veille d'appels d'offres au Cameroun.\n\n" +
+    "ENTREPRISE : " + (nomEntreprise || "(nom non précisé)") + blocs + "\n\n" +
+    "MISSION : à partir UNIQUEMENT des sources ci-dessus, rédige un paragraphe " +
+    "en français qui décrit le savoir-faire et les spécialités métiers de " +
+    "cette entreprise, comme si l'entreprise parlait d'elle-même (\"Nous " +
+    "sommes spécialisés dans...\").\n\n" +
+    "RÈGLES :\n" +
+    "- Vise environ " + PROFILE_DESC_CIBLE + " caractères, JAMAIS plus de " +
+    PROFILE_DESC_PLAFOND + " caractères.\n" +
+    "- Un seul paragraphe, pas de titre, pas de liste à puces, pas de markdown.\n" +
+    "- N'invente rien qui ne soit pas dans les sources fournies.\n" +
+    "- Pas de préambule ni de conclusion (\"Voici la description :\" interdit).\n\n" +
+    "Retourne UNIQUEMENT un objet JSON : { \"description\": \"...\" }";
+
+  const url = PROFILE_URL_BASE + PROFILE_DESC_MODEL + ":generateContent";
+  const payload = {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      responseMimeType: "application/json",
+      temperature: PROFILE_DESC_TEMPERATURE,
+      maxOutputTokens: PROFILE_DESC_MAX_TOKENS
+    }
+  };
+
+  try {
+    if (typeof iagIncrementerQuota === "function") iagIncrementerQuota("gemini", true);
+    if (metriques) metriques.appelsGemini = (metriques.appelsGemini || 0) + 1;
+
+    const res = UrlFetchApp.fetch(url, {
+      method: "post",
+      contentType: "application/json",
+      headers: { "x-goog-api-key": apiKey },
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
+    const code = res.getResponseCode();
+    if (code !== 200) {
+      Logger.log("[DESCRIPTION] HTTP " + code + " : " + res.getContentText().substring(0, 200));
+      return { ok: false, texte: "", tronque: false, raison: "Erreur Gemini (HTTP " + code + ")." };
+    }
+
+    const json = JSON.parse(res.getContentText());
+    const texteBrut = (typeof iagExtraireTexte === "function")
+      ? iagExtraireTexte(json)
+      : (json.candidates && json.candidates[0] && json.candidates[0].content &&
+         json.candidates[0].content.parts && json.candidates[0].content.parts[0].text) || "";
+
+    let parsed;
+    try { parsed = JSON.parse(texteBrut); }
+    catch (e) {
+      const d = texteBrut.indexOf("{"), f = texteBrut.lastIndexOf("}");
+      if (d !== -1 && f > d) {
+        try { parsed = JSON.parse(texteBrut.substring(d, f + 1)); } catch (e2) { return { ok: false, texte: "", tronque: false, raison: "Réponse Gemini illisible." }; }
+      } else {
+        return { ok: false, texte: "", tronque: false, raison: "Réponse Gemini illisible." };
+      }
+    }
+
+    let description = (parsed && parsed.description) ? String(parsed.description).trim() : "";
+    if (description.length < PROFILE_DESC_PLANCHER) {
+      return { ok: false, texte: "", tronque: false, raison: "Texte généré trop court." };
+    }
+
+    let tronque = false;
+    if (description.length > PROFILE_DESC_PLAFOND) {
+      description = description.substring(0, PROFILE_DESC_PLAFOND);
+      const dernierPoint = description.lastIndexOf(".");
+      if (dernierPoint > PROFILE_DESC_PLANCHER) description = description.substring(0, dernierPoint + 1);
+      tronque = true;
+    }
+
+    return { ok: true, texte: description, tronque: tronque, raison: "" };
+  } catch (e) {
+    Logger.log("[DESCRIPTION] Exception : " + e.message);
+    return { ok: false, texte: "", tronque: false, raison: "Exception : " + e.message };
+  }
+}
+
+// ============================================================================
 // PIPELINE COMPLET PAR CLIENT
 // ============================================================================
 
@@ -1312,4 +1435,48 @@ function iagTesterCrawlSite() {
   Logger.log("Durée : " + dur + "s | Statut : " + (r.ok ? "SUCCÈS" : "ÉCHEC"));
   Logger.log("Raison : " + r.raison);
   Logger.log("Pages : " + r.pages.length);
+}
+
+/**
+ * TEST LOT 1 — aucune écriture, aucun e-mail. Crawl le site du client cible
+ * puis appelle iapgProposerDescription(). N'écrit rien dans PROMPT_METIER_IA.
+ */
+function iapgTesterProposerDescription() {
+  const ID_CLIENT_A_TESTER = "CLI_002";
+  Logger.log("=== TEST PROPOSITION DESCRIPTION : " + ID_CLIENT_A_TESTER + " ===");
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const params = ss.getSheetByName(SHEET_PARAMS);
+  if (!params) { Logger.log("Feuille PARAMETRES introuvable."); return; }
+  const apiKey = iagPremiereCleGemini(params);
+  if (!apiKey) { Logger.log("Clé Gemini absente (PARAMETRES!H1)."); return; }
+
+  const client = iagLireClient(ID_CLIENT_A_TESTER, ss);
+  if (!client) { Logger.log("Client introuvable."); return; }
+  if (!client.siteWeb) { Logger.log("Pas de site web renseigné pour ce client — rien à tester."); return; }
+
+  Logger.log("Client : " + client.nom);
+  Logger.log("Site : " + client.siteWeb);
+
+  const rc = iagExplorerSite(client.siteWeb);
+  if (!rc.ok) {
+    Logger.log("Crawl en échec : " + rc.raison);
+    Logger.log("→ Comportement attendu : message d'échec clair, rien de proposé.");
+    return;
+  }
+  Logger.log("Crawl OK : " + rc.pages.length + " page(s).");
+
+  const metriques = { appelsGemini: 0 };
+  const resultat = iapgProposerDescription(client.nom, rc.texte, "", apiKey, metriques);
+
+  Logger.log("---");
+  Logger.log("Statut : " + (resultat.ok ? "SUCCÈS" : "ÉCHEC"));
+  if (!resultat.ok) {
+    Logger.log("Raison : " + resultat.raison);
+    return;
+  }
+  Logger.log("Longueur : " + resultat.texte.length + " car." + (resultat.tronque ? " (tronqué)" : ""));
+  Logger.log("Texte proposé :");
+  Logger.log(resultat.texte);
+  Logger.log("Appels Gemini : " + metriques.appelsGemini);
 }
