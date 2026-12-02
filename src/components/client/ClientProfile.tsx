@@ -226,14 +226,30 @@ export const ClientProfile: React.FC = () => {
 
   const PDF_MAX_OCTETS = 20 * 1024 * 1024;
 
-  const handlePdfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] || null;
-    if (file && file.size > PDF_MAX_OCTETS) {
+  const handlePdfFile = (file: File | null) => {
+    if (!file) return;
+    if (file.type !== 'application/pdf') {
+      toast.error('Fichier refusé', 'Seuls les fichiers PDF sont acceptés.');
+      return;
+    }
+    if (file.size > PDF_MAX_OCTETS) {
       toast.error('Fichier trop volumineux', 'Le PDF ne doit pas dépasser 20 Mo.');
-      e.target.value = '';
       return;
     }
     setPdfFile(file);
+  };
+
+  const handlePdfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    handlePdfFile(e.target.files?.[0] || null);
+    e.target.value = '';
+  };
+
+  const [pdfSurvole, setPdfSurvole] = useState(false);
+
+  const handlePdfDrop = (e: React.DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    setPdfSurvole(false);
+    handlePdfFile(e.dataTransfer.files?.[0] || null);
   };
 
   const fileToBase64 = (file: File): Promise<string> =>
@@ -567,10 +583,22 @@ export const ClientProfile: React.FC = () => {
               PDF de présentation (optionnel)
             </label>
             <div className="flex items-center gap-2">
-              <label className="flex items-center gap-2 py-2 px-3 rounded-lg text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 cursor-pointer">
+              <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setPdfSurvole(true);
+                }}
+                onDragLeave={() => setPdfSurvole(false)}
+                onDrop={handlePdfDrop}
+                className={`flex items-center gap-2 py-2 px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                  pdfSurvole
+                    ? 'border-amber-400 bg-amber-50 text-amber-800'
+                    : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
+                }`}
+              >
                 <Paperclip className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate max-w-[220px]">
-                  {pdfFile ? pdfFile.name : 'Joindre un PDF (20 Mo max)'}
+                  {pdfFile ? pdfFile.name : pdfSurvole ? 'Déposez le PDF ici' : 'Joindre un PDF (20 Mo max), ou glissez-le ici'}
                 </span>
                 <input type="file" accept="application/pdf" className="hidden" onChange={handlePdfChange} />
               </label>
