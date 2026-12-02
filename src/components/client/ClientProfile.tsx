@@ -30,6 +30,25 @@ const toArrayHelper = (val: any): string[] => {
   return [];
 };
 
+/**
+ * Nettoie une liste de mots-clés générée par l'IA : enlève les entrées invalides
+ * (ex. "[object Object]", un défaut de génération) et les doublons stricts
+ * (mêmes lettres, casse/espaces différents), en gardant la première apparition.
+ * Ne modifie rien en base, seulement l'affichage.
+ */
+const nettoyerMotsCles = (val: any): string[] => {
+  const vus = new Set<string>();
+  const resultat: string[] = [];
+  for (const mot of toArrayHelper(val)) {
+    if (!mot || mot === '[object Object]') continue;
+    const cle = mot.toLowerCase();
+    if (vus.has(cle)) continue;
+    vus.add(cle);
+    resultat.push(mot);
+  }
+  return resultat;
+};
+
 const COULEURS_LISTE = {
   emerald: { badge: 'bg-emerald-50 text-emerald-800 border-emerald-200', titre: 'text-emerald-700' },
   rose: { badge: 'bg-rose-50 text-rose-800 border-rose-200', titre: 'text-rose-700' },
@@ -44,6 +63,19 @@ interface ListeModifiableProps {
   placeholder: string;
 }
 
+/** Regroupe une liste déjà triée par sa première lettre (A, B, C...), pour une liste longue. */
+const grouperParLettre = (valeurs: string[]): Array<{ lettre: string; mots: string[] }> => {
+  const trie = [...valeurs].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
+  const groupes: Array<{ lettre: string; mots: string[] }> = [];
+  for (const mot of trie) {
+    const lettre = (mot.trim()[0] || '#').toUpperCase();
+    const dernier = groupes[groupes.length - 1];
+    if (dernier && dernier.lettre === lettre) dernier.mots.push(mot);
+    else groupes.push({ lettre, mots: [mot] });
+  }
+  return groupes;
+};
+
 /** Liste d'étiquettes modifiable : ajouter un mot avec le champ, retirer avec la croix. */
 const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeurs, onChange, placeholder }) => {
   const [nouveauMot, setNouveauMot] = useState('');
@@ -51,30 +83,46 @@ const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeu
 
   const ajouter = () => {
     const mot = nouveauMot.trim();
-    if (!mot || valeurs.includes(mot)) return;
+    if (!mot || valeurs.some((v) => v.toLowerCase() === mot.toLowerCase())) return;
     onChange([...valeurs, mot]);
     setNouveauMot('');
   };
 
+  const retirer = (mot: string) => onChange(valeurs.filter((v) => v !== mot));
+
+  // En dessous de 12 étiquettes, pas besoin de classer par lettre : juste visible.
+  const groupes = valeurs.length > 12 ? grouperParLettre(valeurs) : [{ lettre: '', mots: valeurs }];
+
   return (
     <div className="space-y-1.5">
-      <span className={`font-semibold ${classes.titre}`}>{titre}</span>
-      <div className="flex flex-wrap gap-1.5">
-        {valeurs.map((mot) => (
-          <span
-            key={mot}
-            className={`inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded text-[11px] border ${classes.badge}`}
-          >
-            {mot}
-            <button
-              type="button"
-              onClick={() => onChange(valeurs.filter((v) => v !== mot))}
-              className="rounded-full hover:bg-black/10 p-0.5 cursor-pointer"
-              aria-label={`Retirer ${mot}`}
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </span>
+      {titre && <span className={`font-semibold ${classes.titre}`}>{titre}</span>}
+      <div className="space-y-1.5">
+        {groupes.map((groupe, idx) => (
+          <div key={groupe.lettre || idx} className="flex items-start gap-1.5">
+            {groupe.lettre && (
+              <span className="text-[10px] font-bold text-slate-400 w-3 pt-0.5 shrink-0">
+                {groupe.lettre}
+              </span>
+            )}
+            <div className="flex flex-wrap gap-1.5">
+              {groupe.mots.map((mot) => (
+                <span
+                  key={mot}
+                  className={`inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded text-[11px] border ${classes.badge}`}
+                >
+                  {mot}
+                  <button
+                    type="button"
+                    onClick={() => retirer(mot)}
+                    className="rounded-full hover:bg-black/10 p-0.5 cursor-pointer"
+                    aria-label={`Retirer ${mot}`}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
         ))}
         {valeurs.length === 0 && (
           <span className="text-[11px] text-slate-400 italic">Aucun pour l'instant</span>
@@ -148,9 +196,9 @@ export const ClientProfile: React.FC = () => {
         setSeuilScore(Number(res.donnees.seuilScore) || 3);
         setPromptMetier(res.donnees.promptMetier || '');
         setSiteWeb(res.donnees.siteWeb || '');
-        setCritereInclusions(toArrayHelper(res.donnees.profilIA?.inclusions));
-        setCritereExclusions(toArrayHelper(res.donnees.profilIA?.exclusions));
-        setCritereOrganismes(toArrayHelper(res.donnees.profilIA?.moPrioritaires));
+        setCritereInclusions(nettoyerMotsCles(res.donnees.profilIA?.inclusions));
+        setCritereExclusions(nettoyerMotsCles(res.donnees.profilIA?.exclusions));
+        setCritereOrganismes(nettoyerMotsCles(res.donnees.profilIA?.moPrioritaires));
       }
     } catch (err: any) {
       toast.error('Erreur', err.message || 'Impossible de charger le profil entreprise');
@@ -300,9 +348,9 @@ export const ClientProfile: React.FC = () => {
       const res = await api.regenerateAiProfile();
       if (res.donnees) {
         setProfile(res.donnees);
-        setCritereInclusions(toArrayHelper(res.donnees.profilIA?.inclusions));
-        setCritereExclusions(toArrayHelper(res.donnees.profilIA?.exclusions));
-        setCritereOrganismes(toArrayHelper(res.donnees.profilIA?.moPrioritaires));
+        setCritereInclusions(nettoyerMotsCles(res.donnees.profilIA?.inclusions));
+        setCritereExclusions(nettoyerMotsCles(res.donnees.profilIA?.exclusions));
+        setCritereOrganismes(nettoyerMotsCles(res.donnees.profilIA?.moPrioritaires));
         toast.success('Critères sémantiques actualisés', 'Les mots-clés et inclusions/exclusions ont été recalculés.');
       }
     } catch (err: any) {
@@ -366,6 +414,11 @@ export const ClientProfile: React.FC = () => {
         <a href="#profil-description" className="py-1.5 px-3 rounded-lg font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors">
           Description métier
         </a>
+        {profile?.profilIA && (
+          <a href="#profil-criteres-ia" className="py-1.5 px-3 rounded-lg font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors">
+            Mots-clés & organismes
+          </a>
+        )}
       </nav>
 
       {/* Main Form */}
@@ -531,7 +584,7 @@ export const ClientProfile: React.FC = () => {
               className="flex items-center gap-2 py-2.5 px-5 rounded-xl text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
             >
               <Save className="w-4 h-4" />
-              <span>{saving ? 'Enregistrement...' : 'Enregistrer les critères de veille'}</span>
+              <span>{saving ? 'Enregistrement...' : 'Enregistrer le profil (régions, procédures, seuils)'}</span>
             </button>
           </div>
         </div>
@@ -573,7 +626,7 @@ export const ClientProfile: React.FC = () => {
                 disabled={saving}
                 className="py-2 px-3 rounded-xl text-xs font-semibold text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 transition-colors"
               >
-                Enregistrer
+                Enregistrer le site
               </button>
             </div>
           </div>
@@ -691,7 +744,7 @@ export const ClientProfile: React.FC = () => {
 
         {/* Breakdown Card */}
         {profile?.profilIA && (
-          <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3 mt-4">
+          <div id="profil-criteres-ia" className="p-4 rounded-xl border border-slate-200 bg-white space-y-3 mt-4 scroll-mt-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-900">
                 Critères Sémantiques Extraits
@@ -752,16 +805,31 @@ export const ClientProfile: React.FC = () => {
               />
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={handleSaveCriteres}
-                disabled={savingCriteres}
-                className="flex items-center gap-2 py-2 px-4 rounded-xl text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
-              >
-                <Save className="w-4 h-4" />
-                <span>{savingCriteres ? 'Enregistrement...' : 'Enregistrer les critères'}</span>
-              </button>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <p className="text-[11px] text-slate-400">
+                Rappel : « Actualiser les critères » (en haut de ce bloc) remplace ces
+                modifications par un nouveau calcul de l'IA.
+              </p>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleRegenerateAi}
+                  disabled={regenerating}
+                  className="flex items-center gap-1.5 py-2 px-3 rounded-lg text-[11px] font-semibold text-amber-900 bg-amber-200/80 hover:bg-amber-300 transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCw className={`w-3 h-3 ${regenerating ? 'animate-spin' : ''}`} />
+                  <span>{regenerating ? 'Actualisation...' : 'Actualiser avec l\'IA'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveCriteres}
+                  disabled={savingCriteres}
+                  className="flex items-center gap-2 py-2 px-4 rounded-xl text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{savingCriteres ? 'Enregistrement...' : 'Enregistrer les mots-clés et organismes'}</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
