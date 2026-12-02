@@ -61,6 +61,8 @@ interface ListeModifiableProps {
   valeurs: string[];
   onChange: (valeurs: string[]) => void;
   placeholder: string;
+  /** Plafond déjà imposé à l'IA (IA_ProfilGen.gs) : la saisie manuelle ne doit pas le dépasser. */
+  limite: number;
 }
 
 /** Regroupe une liste déjà triée par sa première lettre (A, B, C...), pour une liste longue. */
@@ -78,16 +80,23 @@ const grouperParLettre = (valeurs: string[]): Array<{ lettre: string; mots: stri
 
 const REPLI_SEUIL = 20;
 
+// Mêmes plafonds que côté serveur (SaaS_10_Client.gs / IA_ProfilGen.gs) : affichage
+// seulement, le serveur reste la vérification qui compte.
+const PLAFOND_INCLUSIONS = 180;
+const PLAFOND_EXCLUSIONS = 50;
+const PLAFOND_ORGANISMES = 40;
+
 /** Liste d'étiquettes modifiable : ajouter un mot avec le champ, retirer avec la croix. */
-const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeurs, onChange, placeholder }) => {
+const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeurs, onChange, placeholder, limite }) => {
   const [nouveauMot, setNouveauMot] = useState('');
   const [recherche, setRecherche] = useState('');
   const [depliee, setDepliee] = useState(false);
   const classes = COULEURS_LISTE[couleur];
+  const plafondAtteint = valeurs.length >= limite;
 
   const ajouter = () => {
     const mot = nouveauMot.trim();
-    if (!mot || valeurs.some((v) => v.toLowerCase() === mot.toLowerCase())) return;
+    if (!mot || plafondAtteint || valeurs.some((v) => v.toLowerCase() === mot.toLowerCase())) return;
     onChange([...valeurs, mot]);
     setNouveauMot('');
   };
@@ -107,7 +116,10 @@ const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeu
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        {titre && <span className={`font-semibold ${classes.titre}`}>{titre}</span>}
+        <span className={`font-semibold ${classes.titre}`}>
+          {titre}{titre && ' '}
+          <span className={plafondAtteint ? 'text-rose-600' : 'text-slate-400'}>({valeurs.length}/{limite})</span>
+        </span>
         {valeurs.length > REPLI_SEUIL && (
           <input
             type="text"
@@ -162,28 +174,34 @@ const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeu
           </button>
         )}
       </div>
-      <div className="flex gap-1.5 pt-1">
-        <input
-          type="text"
-          value={nouveauMot}
-          onChange={(e) => setNouveauMot(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              ajouter();
-            }
-          }}
-          placeholder={placeholder}
-          className="flex-1 min-w-0 px-2 py-1 text-[11px] rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/30 focus:border-teal-600 transition-colors"
-        />
-        <button
-          type="button"
-          onClick={ajouter}
-          className="flex items-center justify-center px-2 py-1 rounded-lg text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-        </button>
-      </div>
+      {plafondAtteint ? (
+        <p className="text-[11px] text-rose-600 pt-1">
+          Limite de {limite} atteinte — retirez un mot pour en ajouter un autre.
+        </p>
+      ) : (
+        <div className="flex gap-1.5 pt-1">
+          <input
+            type="text"
+            value={nouveauMot}
+            onChange={(e) => setNouveauMot(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                ajouter();
+              }
+            }}
+            placeholder={placeholder}
+            className="flex-1 min-w-0 px-2 py-1 text-[11px] rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/30 focus:border-teal-600 transition-colors"
+          />
+          <button
+            type="button"
+            onClick={ajouter}
+            className="flex items-center justify-center px-2 py-1 rounded-lg text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 };
@@ -819,6 +837,7 @@ export const ClientProfile: React.FC = () => {
               valeurs={critereInclusions}
               onChange={setCritereInclusions}
               placeholder="Ajouter un mot-clé..."
+              limite={PLAFOND_INCLUSIONS}
             />
             <ListeModifiable
               titre="Mots & Prestations exclus :"
@@ -826,6 +845,7 @@ export const ClientProfile: React.FC = () => {
               valeurs={critereExclusions}
               onChange={setCritereExclusions}
               placeholder="Ajouter un mot à exclure..."
+              limite={PLAFOND_EXCLUSIONS}
             />
           </div>
 
@@ -844,6 +864,7 @@ export const ClientProfile: React.FC = () => {
               valeurs={critereOrganismes}
               onChange={setCritereOrganismes}
               placeholder="Ajouter un organisme..."
+              limite={PLAFOND_ORGANISMES}
             />
           </div>
 
