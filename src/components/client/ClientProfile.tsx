@@ -16,7 +16,9 @@ import {
   Plus,
   Trash2,
   Wand2,
-  Paperclip
+  Paperclip,
+  X,
+  Landmark
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { formaterDateDouala } from '../../utils/dates';
@@ -26,6 +28,82 @@ const toArrayHelper = (val: any): string[] => {
   if (Array.isArray(val)) return val;
   if (typeof val === 'string') return val.split(',').map((s) => s.trim()).filter(Boolean);
   return [];
+};
+
+const COULEURS_LISTE = {
+  emerald: { badge: 'bg-emerald-50 text-emerald-800 border-emerald-200', titre: 'text-emerald-700' },
+  rose: { badge: 'bg-rose-50 text-rose-800 border-rose-200', titre: 'text-rose-700' },
+  teal: { badge: 'bg-teal-50 text-teal-800 border-teal-200', titre: 'text-teal-700' }
+} as const;
+
+interface ListeModifiableProps {
+  titre: string;
+  couleur: keyof typeof COULEURS_LISTE;
+  valeurs: string[];
+  onChange: (valeurs: string[]) => void;
+  placeholder: string;
+}
+
+/** Liste d'étiquettes modifiable : ajouter un mot avec le champ, retirer avec la croix. */
+const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeurs, onChange, placeholder }) => {
+  const [nouveauMot, setNouveauMot] = useState('');
+  const classes = COULEURS_LISTE[couleur];
+
+  const ajouter = () => {
+    const mot = nouveauMot.trim();
+    if (!mot || valeurs.includes(mot)) return;
+    onChange([...valeurs, mot]);
+    setNouveauMot('');
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <span className={`font-semibold ${classes.titre}`}>{titre}</span>
+      <div className="flex flex-wrap gap-1.5">
+        {valeurs.map((mot) => (
+          <span
+            key={mot}
+            className={`inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded text-[11px] border ${classes.badge}`}
+          >
+            {mot}
+            <button
+              type="button"
+              onClick={() => onChange(valeurs.filter((v) => v !== mot))}
+              className="rounded-full hover:bg-black/10 p-0.5 cursor-pointer"
+              aria-label={`Retirer ${mot}`}
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
+        {valeurs.length === 0 && (
+          <span className="text-[11px] text-slate-400 italic">Aucun pour l'instant</span>
+        )}
+      </div>
+      <div className="flex gap-1.5 pt-1">
+        <input
+          type="text"
+          value={nouveauMot}
+          onChange={(e) => setNouveauMot(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              ajouter();
+            }
+          }}
+          placeholder={placeholder}
+          className="flex-1 min-w-0 px-2 py-1 text-[11px] rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/30 focus:border-teal-600 transition-colors"
+        />
+        <button
+          type="button"
+          onClick={ajouter}
+          className="flex items-center justify-center px-2 py-1 rounded-lg text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
 };
 
 export const ClientProfile: React.FC = () => {
@@ -47,6 +125,10 @@ export const ClientProfile: React.FC = () => {
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [proposingDescription, setProposingDescription] = useState(false);
   const [proposition, setProposition] = useState<DescriptionProposee | null>(null);
+  const [critereInclusions, setCritereInclusions] = useState<string[]>([]);
+  const [critereExclusions, setCritereExclusions] = useState<string[]>([]);
+  const [critereOrganismes, setCritereOrganismes] = useState<string[]>([]);
+  const [savingCriteres, setSavingCriteres] = useState(false);
 
   useEffect(() => {
     loadProfile();
@@ -66,6 +148,9 @@ export const ClientProfile: React.FC = () => {
         setSeuilScore(Number(res.donnees.seuilScore) || 3);
         setPromptMetier(res.donnees.promptMetier || '');
         setSiteWeb(res.donnees.siteWeb || '');
+        setCritereInclusions(toArrayHelper(res.donnees.profilIA?.inclusions));
+        setCritereExclusions(toArrayHelper(res.donnees.profilIA?.exclusions));
+        setCritereOrganismes(toArrayHelper(res.donnees.profilIA?.moPrioritaires));
       }
     } catch (err: any) {
       toast.error('Erreur', err.message || 'Impossible de charger le profil entreprise');
@@ -187,17 +272,46 @@ export const ClientProfile: React.FC = () => {
   };
 
   const handleRegenerateAi = async () => {
+    if (
+      !window.confirm(
+        "Actualiser les critères va recalculer vos mots-clés et organismes prioritaires avec l'IA, et remplacera toute modification manuelle non enregistrée. Continuer ?"
+      )
+    ) {
+      return;
+    }
     setRegenerating(true);
     try {
       const res = await api.regenerateAiProfile();
       if (res.donnees) {
         setProfile(res.donnees);
+        setCritereInclusions(toArrayHelper(res.donnees.profilIA?.inclusions));
+        setCritereExclusions(toArrayHelper(res.donnees.profilIA?.exclusions));
+        setCritereOrganismes(toArrayHelper(res.donnees.profilIA?.moPrioritaires));
         toast.success('Critères sémantiques actualisés', 'Les mots-clés et inclusions/exclusions ont été recalculés.');
       }
     } catch (err: any) {
       toast.error('Erreur d’actualisation', err.message);
     } finally {
       setRegenerating(false);
+    }
+  };
+
+  const handleSaveCriteres = async () => {
+    setSavingCriteres(true);
+    try {
+      const res = await api.updateIACriteres({
+        motsClesInclusion: critereInclusions,
+        motsClesExclusion: critereExclusions,
+        moPrioritaires: critereOrganismes
+      });
+      if (res.donnees) {
+        setProfile((prev) => (prev ? { ...prev, profilIA: res.donnees!.profilIA } : prev));
+        toast.success('Critères enregistrés', 'Vos mots-clés et organismes prioritaires ont été mis à jour.');
+      }
+    } catch (err: any) {
+      toast.error('Erreur de sauvegarde', err.message);
+    } finally {
+      setSavingCriteres(false);
     }
   };
 
@@ -570,40 +684,56 @@ export const ClientProfile: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              {/* Inclusions */}
-              <div className="space-y-1.5">
-                <span className="font-semibold text-emerald-700">
-                  Activités & Mots cibles inclus :
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {toArrayHelper(profile.profilIA.inclusions).map((inc) => (
-                    <span
-                      key={inc}
-                      className="px-2 py-0.5 rounded text-[11px] bg-emerald-50 text-emerald-800 border border-emerald-200"
-                    >
-                      {inc}
-                    </span>
-                  ))}
-                </div>
-              </div>
+            <p className="text-[11px] text-slate-500">
+              Ce sont les vrais critères utilisés pour sélectionner vos avis : vous pouvez les
+              corriger vous-même, mots par mots.
+            </p>
 
-              {/* Exclusions */}
-              <div className="space-y-1.5">
-                <span className="font-semibold text-rose-700">
-                  Mots & Prestations exclus :
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {toArrayHelper(profile.profilIA.exclusions).map((exc) => (
-                    <span
-                      key={exc}
-                      className="px-2 py-0.5 rounded text-[11px] bg-rose-50 text-rose-800 border border-rose-200"
-                    >
-                      {exc}
-                    </span>
-                  ))}
-                </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <ListeModifiable
+                titre="Activités & Mots cibles inclus :"
+                couleur="emerald"
+                valeurs={critereInclusions}
+                onChange={setCritereInclusions}
+                placeholder="Ajouter un mot-clé..."
+              />
+              <ListeModifiable
+                titre="Mots & Prestations exclus :"
+                couleur="rose"
+                valeurs={critereExclusions}
+                onChange={setCritereExclusions}
+                placeholder="Ajouter un mot à exclure..."
+              />
+            </div>
+
+            <div className="pt-1 border-t border-slate-100">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 pt-3 pb-1.5">
+                <Landmark className="w-3.5 h-3.5 text-teal-700" />
+                <span>Organismes publics visés en priorité</span>
               </div>
+              <p className="text-[11px] text-slate-500 mb-1.5">
+                Les administrations, mairies, ministères ou organismes auprès desquels vous avez
+                le plus de chances ou d'intérêt à décrocher un marché.
+              </p>
+              <ListeModifiable
+                titre=""
+                couleur="teal"
+                valeurs={critereOrganismes}
+                onChange={setCritereOrganismes}
+                placeholder="Ajouter un organisme..."
+              />
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={handleSaveCriteres}
+                disabled={savingCriteres}
+                className="flex items-center gap-2 py-2 px-4 rounded-xl text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingCriteres ? 'Enregistrement...' : 'Enregistrer les critères'}</span>
+              </button>
             </div>
           </div>
         )}

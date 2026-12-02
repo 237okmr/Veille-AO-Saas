@@ -32,7 +32,8 @@ import {
   AdminAvisParams,
   AdminAvisResponse,
   EtatCompte,
-  DescriptionProposee
+  DescriptionProposee,
+  ClientEnrichedProfile
 } from '../types';
 
 const TOKEN_KEY = 'cam_marches_token';
@@ -211,6 +212,12 @@ export const api = {
   regenerateAiProfile: () =>
     request<ClientProfile>('/client/profile/regenerate', {
       method: 'POST'
+    }),
+
+  updateIACriteres: (payload: { motsClesInclusion?: string[]; motsClesExclusion?: string[]; moPrioritaires?: string[] }) =>
+    request<{ modifie: string[]; profilIA: ClientEnrichedProfile }>('/client/profile/update-ia-criteres', {
+      method: 'POST',
+      body: JSON.stringify(payload)
     }),
 
   proposerDescriptionIA: (pdfBase64?: string, pdfNomFichier?: string, pdfMimeType?: string) =>
