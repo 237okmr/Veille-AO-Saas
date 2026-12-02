@@ -22,6 +22,7 @@
  *   POST /client/profile/regenerate
  *   POST /client/profile/site
  *   POST /client/profile/proposer-description
+ *   POST /client/profile/update-ia-criteres
  *   GET  /client/preferences
  *   POST /client/preferences
  *   POST /client/account/update
@@ -242,6 +243,7 @@ function saasRouterClient(r, methode, payload, user, e) {
   if (route === "/profile/regenerate" && methode === "POST")return saasClientRegenerateProfile(user, e);
   if (route === "/profile/site" && methode === "POST")      return saasClientUpdateSite(payload, user, e);
   if (route === "/profile/proposer-description" && methode === "POST") return saasClientProposerDescription(payload, user, e);
+  if (route === "/profile/update-ia-criteres" && methode === "POST") return saasClientUpdateIACriteres(payload, user, e);
 
   // --- Préférences ---
   if (route === "/preferences" && methode === "GET")  return saasClientGetPreferences(user, e);
@@ -464,6 +466,76 @@ function saasClientRegenerateProfile(user, e) {
     nbMO:         apres ? saasSplitCSV(apres.moPrioritaires).length : 0,
     profilCompact: apres ? apres.profilCompact : ""
   }, "Profil IA régénéré avec succès.", 200);
+}
+
+/**
+ * 📄 SaaS_10_Client.gs — saasClientUpdateIACriteres(payload, user, e)
+ * POST /client/profile/update-ia-criteres
+ * Permet au client de modifier lui-même ses mots-clés inclus/exclus et ses
+ * organismes publics visés en priorité (colonnes de PROFILS_ENRICHIS), la table
+ * que lit réellement le moteur de correspondance (MatchingClients.gs). Modifie
+ * UNIQUEMENT la fiche du client connecté (user.idClient) : jamais un autre
+ * client, même si le payload en suggérait un. Ne touche PAS à Profil_Compact
+ * ni aux versions de prompt.
+ */
+function saasClientUpdateIACriteres(payload, user, e) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const feuille = ss.getSheetByName(SAAS_SHEET_PROFILS_ENRICHIS);
+  if (!feuille) return saasErreur("Feuille PROFILS_ENRICHIS absente.", 500);
+
+  const data = feuille.getDataRange().getValues();
+  let ligneCible = -1;
+  for (let i = 1; i < data.length; i++) {
+    if ((data[i][0] || "").toString().trim() === user.idClient) {
+      ligneCible = i + 1;
+      break;
+    }
+  }
+
+  if (ligneCible === -1) {
+    return saasErreur("Aucun profil IA n'existe encore. Cliquez d'abord sur « Actualiser les critères ».", 404);
+  }
+
+  const modif = [];
+
+  if (payload.motsClesInclusion !== undefined) {
+    const val = Array.isArray(payload.motsClesInclusion)
+      ? payload.motsClesInclusion.join(", ")
+      : String(payload.motsClesInclusion);
+    feuille.getRange(ligneCible, 2).setValue(secNeutraliserFormule(val));
+    modif.push("inclusions");
+  }
+
+  if (payload.motsClesExclusion !== undefined) {
+    const val = Array.isArray(payload.motsClesExclusion)
+      ? payload.motsClesExclusion.join(", ")
+      : String(payload.motsClesExclusion);
+    feuille.getRange(ligneCible, 3).setValue(secNeutraliserFormule(val));
+    modif.push("exclusions");
+  }
+
+  if (payload.moPrioritaires !== undefined) {
+    const val = Array.isArray(payload.moPrioritaires)
+      ? payload.moPrioritaires.join(", ")
+      : String(payload.moPrioritaires);
+    feuille.getRange(ligneCible, 4).setValue(secNeutraliserFormule(val));
+    modif.push("moPrioritaires");
+  }
+
+  if (modif.length === 0) {
+    return saasErreur("Aucun champ à mettre à jour.", 400);
+  }
+
+  const commentaireActuel = (data[ligneCible - 1][6] || "").toString();
+  const marqueur = "[Modifié par le client " + saasDateMaintenant() + "] ";
+  const nouveauCommentaire = (marqueur + commentaireActuel).substring(0, 500);
+  feuille.getRange(ligneCible, 7).setValue(secNeutraliserFormule(nouveauCommentaire));
+
+  saasLogger(user.idUser, user.email, user.role, "CLIENT_IA_CRITERES_UPDATE",
+    "champs=" + modif.join(","), saasExtraireIp(e), true);
+
+  const apres = saasLireProfilEnrichi(user.idClient);
+  return saasReponse(true, { modifie: modif, profilIA: apres }, "Critères mis à jour.", 200);
 }
 
 const SAAS_PROPOSER_DESC_PDF_MAX_B64 = Math.ceil((20 * 1024 * 1024) / 3) * 4; // 20 Mo encodés en base64
