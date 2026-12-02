@@ -41,7 +41,7 @@ export const ClientProfile: React.FC = () => {
   const [regions, setRegions] = useState<string[]>([]);
   const [procedures, setProcedures] = useState<string[]>([]);
   const [montantMinimum, setMontantMinimum] = useState<number>(0);
-  const [seuilScore, setSeuilScore] = useState<number>(70);
+  const [seuilScore, setSeuilScore] = useState<number>(3);
   const [promptMetier, setPromptMetier] = useState('');
   const [siteWeb, setSiteWeb] = useState('');
   const [pdfFile, setPdfFile] = useState<File | null>(null);
@@ -63,7 +63,7 @@ export const ClientProfile: React.FC = () => {
         setRegions(toArrayHelper(res.donnees.regions));
         setProcedures(toArrayHelper(res.donnees.procedures));
         setMontantMinimum(Number(res.donnees.montantMinimum) || 0);
-        setSeuilScore(Number(res.donnees.seuilScore) || 70);
+        setSeuilScore(Number(res.donnees.seuilScore) || 3);
         setPromptMetier(res.donnees.promptMetier || '');
         setSiteWeb(res.donnees.siteWeb || '');
       }
@@ -305,20 +305,20 @@ export const ClientProfile: React.FC = () => {
                   Seuil de score de pertinence pour déclenchement d'alerte
                 </label>
                 <span className="text-xs font-mono font-bold text-teal-700">
-                  {seuilScore}%
+                  {seuilScore} / 5
                 </span>
               </div>
               <input
                 type="range"
-                min="50"
-                max="95"
-                step="5"
+                min="1"
+                max="5"
+                step="0.5"
                 value={seuilScore}
                 onChange={(e) => setSeuilScore(Number(e.target.value))}
                 className="w-full accent-teal-600 mt-2"
               />
               <p className="text-[11px] text-slate-500 mt-1">
-                Seuls les avis avec une affinité ≥ {seuilScore}% vous seront notifiés par email/WhatsApp.
+                Seuls les avis avec une note de pertinence ≥ {seuilScore}/5 vous seront notifiés par email/WhatsApp.
               </p>
             </div>
           </div>
