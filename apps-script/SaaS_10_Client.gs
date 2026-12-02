@@ -478,6 +478,12 @@ function saasClientRegenerateProfile(user, e) {
  * client, même si le payload en suggérait un. Ne touche PAS à Profil_Compact
  * ni aux versions de prompt.
  */
+// Reprend les plafonds déjà imposés à l'IA (IA_ProfilGen.gs) : la saisie manuelle du
+// client ne doit pas pouvoir produire une liste plus grande que ce que l'IA s'autorise.
+function saasPlafondListeCriteres_(nomConstante, valeurParDefaut) {
+  return (typeof globalThis[nomConstante] === "number") ? globalThis[nomConstante] : valeurParDefaut;
+}
+
 function saasClientUpdateIACriteres(payload, user, e) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const feuille = ss.getSheetByName(SAAS_SHEET_PROFILS_ENRICHIS);
@@ -494,6 +500,24 @@ function saasClientUpdateIACriteres(payload, user, e) {
 
   if (ligneCible === -1) {
     return saasErreur("Aucun profil IA n'existe encore. Cliquez d'abord sur « Actualiser les critères ».", 404);
+  }
+
+  const PLAFOND_INCLUSIONS = saasPlafondListeCriteres_("PROFILE_MAX_INCLUSIONS_FINAL", 180);
+  const PLAFOND_EXCLUSIONS = saasPlafondListeCriteres_("PROFILE_MAX_EXCLUSIONS_FINAL", 50);
+  const PLAFOND_MO = saasPlafondListeCriteres_("PROFILE_MAX_MO_FINAL", 40);
+
+  const erreurs = [];
+  if (Array.isArray(payload.motsClesInclusion) && payload.motsClesInclusion.length > PLAFOND_INCLUSIONS) {
+    erreurs.push("Mots-clés inclus : maximum " + PLAFOND_INCLUSIONS + " (envoyé : " + payload.motsClesInclusion.length + ").");
+  }
+  if (Array.isArray(payload.motsClesExclusion) && payload.motsClesExclusion.length > PLAFOND_EXCLUSIONS) {
+    erreurs.push("Mots exclus : maximum " + PLAFOND_EXCLUSIONS + " (envoyé : " + payload.motsClesExclusion.length + ").");
+  }
+  if (Array.isArray(payload.moPrioritaires) && payload.moPrioritaires.length > PLAFOND_MO) {
+    erreurs.push("Organismes prioritaires : maximum " + PLAFOND_MO + " (envoyé : " + payload.moPrioritaires.length + ").");
+  }
+  if (erreurs.length > 0) {
+    return saasErreur("Limite dépassée : " + erreurs.join(" | "), 400);
   }
 
   const modif = [];
