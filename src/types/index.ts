@@ -110,6 +110,8 @@ export interface ClientEnrichedProfile {
   tauxCouverture?: string | number;
   dureeGenerationSec?: number;
   crawlReussi?: boolean;
+  /** JSON brut { "Secteurs": [...], "Prestations": [...], ... } — categoriesInclusion. */
+  categoriesInclusion?: string;
 }
 
 export interface ClientPreferencesData {

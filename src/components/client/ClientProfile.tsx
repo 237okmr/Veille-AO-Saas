@@ -63,6 +63,8 @@ interface ListeModifiableProps {
   placeholder: string;
   /** Plafond déjà imposé à l'IA (IA_ProfilGen.gs) : la saisie manuelle ne doit pas le dépasser. */
   limite: number;
+  /** { "Secteurs": [...], ... } — si fourni, remplace le classement alphabétique par un classement par catégorie. */
+  categories?: Record<string, string[]>;
 }
 
 /** Regroupe une liste déjà triée par sa première lettre (A, B, C...), pour une liste longue. */
@@ -78,6 +80,37 @@ const grouperParLettre = (valeurs: string[]): Array<{ lettre: string; mots: stri
   return groupes;
 };
 
+/**
+ * Regroupe par catégorie (Secteurs, Prestations...) plutôt que par lettre. Un mot
+ * présent dans `valeurs` mais absent de `categories` (ajout manuel récent, ou
+ * ancien mot jamais catégorisé) rejoint "Non classé" plutôt que d'être perdu.
+ */
+const CATEGORIE_NON_CLASSE = 'Non classé';
+const ORDRE_CATEGORIES = ['Secteurs', 'Prestations', 'Outils & méthodes', 'Zones & marchés', CATEGORIE_NON_CLASSE];
+
+const grouperParCategorie = (
+  valeurs: string[],
+  categories: Record<string, string[]>
+): Array<{ lettre: string; mots: string[] }> => {
+  const motsRestants = new Set(valeurs);
+  const groupes: Array<{ lettre: string; mots: string[] }> = [];
+
+  ORDRE_CATEGORIES.forEach((nomCategorie) => {
+    const motsDeLaCategorie = (categories[nomCategorie] || []).filter((m) => motsRestants.has(m));
+    motsDeLaCategorie.forEach((m) => motsRestants.delete(m));
+    if (motsDeLaCategorie.length > 0) groupes.push({ lettre: nomCategorie, mots: motsDeLaCategorie });
+  });
+
+  // Mots jamais catégorisés (ajout manuel après la dernière génération, etc.)
+  if (motsRestants.size > 0) {
+    const dernier = groupes.find((g) => g.lettre === CATEGORIE_NON_CLASSE);
+    if (dernier) dernier.mots.push(...motsRestants);
+    else groupes.push({ lettre: CATEGORIE_NON_CLASSE, mots: Array.from(motsRestants) });
+  }
+
+  return groupes;
+};
+
 const REPLI_SEUIL = 20;
 
 // Mêmes plafonds que côté serveur (SaaS_10_Client.gs / IA_ProfilGen.gs) : affichage
@@ -87,12 +120,13 @@ const PLAFOND_EXCLUSIONS = 50;
 const PLAFOND_ORGANISMES = 40;
 
 /** Liste d'étiquettes modifiable : ajouter un mot avec le champ, retirer avec la croix. */
-const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeurs, onChange, placeholder, limite }) => {
+const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeurs, onChange, placeholder, limite, categories }) => {
   const [nouveauMot, setNouveauMot] = useState('');
   const [recherche, setRecherche] = useState('');
   const [depliee, setDepliee] = useState(false);
   const classes = COULEURS_LISTE[couleur];
   const plafondAtteint = valeurs.length >= limite;
+  const aDesCategories = !!categories && Object.keys(categories).length > 0;
 
   const ajouter = () => {
     const mot = nouveauMot.trim();
@@ -107,11 +141,14 @@ const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeu
   const correspondances = rechercheActive
     ? valeurs.filter((v) => v.toLowerCase().includes(recherche.trim().toLowerCase()))
     : valeurs;
-  const peutReplier = !rechercheActive && valeurs.length > REPLI_SEUIL;
+  // Classée par catégorie : pas de repli, les catégories suffisent déjà à aérer la liste.
+  const peutReplier = !rechercheActive && !aDesCategories && valeurs.length > REPLI_SEUIL;
   const affichees = peutReplier && !depliee ? correspondances.slice(0, REPLI_SEUIL) : correspondances;
 
-  // En dessous de 12 étiquettes affichées, pas besoin de classer par lettre : juste visible.
-  const groupes = affichees.length > 12 ? grouperParLettre(affichees) : [{ lettre: '', mots: affichees }];
+  const groupes = aDesCategories
+    ? grouperParCategorie(affichees, categories!)
+    // En dessous de 12 étiquettes affichées, pas besoin de classer par lettre : juste visible.
+    : (affichees.length > 12 ? grouperParLettre(affichees) : [{ lettre: '', mots: affichees }]);
 
   return (
     <div className="space-y-1.5">
@@ -132,8 +169,13 @@ const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeu
       </div>
       <div className="space-y-1.5">
         {groupes.map((groupe, idx) => (
-          <div key={groupe.lettre || idx} className="flex items-start gap-1.5">
-            {groupe.lettre && (
+          <div key={groupe.lettre || idx} className={aDesCategories ? 'space-y-1' : 'flex items-start gap-1.5'}>
+            {groupe.lettre && aDesCategories && (
+              <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                {groupe.lettre} <span className="font-normal normal-case">({groupe.mots.length})</span>
+              </span>
+            )}
+            {groupe.lettre && !aDesCategories && (
               <span className="text-[10px] font-bold text-slate-400 w-3 pt-0.5 shrink-0">
                 {groupe.lettre}
               </span>
@@ -402,7 +444,7 @@ export const ClientProfile: React.FC = () => {
     try {
       const res = await api.regenerateAiProfile();
       if (res.donnees) {
-        setProfile(res.donnees);
+        setProfile((prev) => (prev ? { ...prev, profilIA: res.donnees!.profilIA } : prev));
         setCritereInclusions(nettoyerMotsCles(res.donnees.profilIA?.inclusions));
         setCritereExclusions(nettoyerMotsCles(res.donnees.profilIA?.exclusions));
         setCritereOrganismes(nettoyerMotsCles(res.donnees.profilIA?.moPrioritaires));
@@ -433,6 +475,15 @@ export const ClientProfile: React.FC = () => {
       setSavingCriteres(false);
     }
   };
+
+  // { "Secteurs": [...], ... } si le profil a été (ré)généré depuis le LOT S4, sinon {}.
+  let categoriesInclusion: Record<string, string[]> = {};
+  try {
+    const brut = profile?.profilIA?.categoriesInclusion;
+    if (brut) categoriesInclusion = JSON.parse(brut);
+  } catch {
+    categoriesInclusion = {};
+  }
 
   if (loading) {
     return (
@@ -838,6 +889,7 @@ export const ClientProfile: React.FC = () => {
               onChange={setCritereInclusions}
               placeholder="Ajouter un mot-clé..."
               limite={PLAFOND_INCLUSIONS}
+              categories={categoriesInclusion}
             />
             <ListeModifiable
               titre="Mots & Prestations exclus :"
