@@ -76,9 +76,13 @@ const grouperParLettre = (valeurs: string[]): Array<{ lettre: string; mots: stri
   return groupes;
 };
 
+const REPLI_SEUIL = 20;
+
 /** Liste d'étiquettes modifiable : ajouter un mot avec le champ, retirer avec la croix. */
 const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeurs, onChange, placeholder }) => {
   const [nouveauMot, setNouveauMot] = useState('');
+  const [recherche, setRecherche] = useState('');
+  const [depliee, setDepliee] = useState(false);
   const classes = COULEURS_LISTE[couleur];
 
   const ajouter = () => {
@@ -90,12 +94,30 @@ const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeu
 
   const retirer = (mot: string) => onChange(valeurs.filter((v) => v !== mot));
 
-  // En dessous de 12 étiquettes, pas besoin de classer par lettre : juste visible.
-  const groupes = valeurs.length > 12 ? grouperParLettre(valeurs) : [{ lettre: '', mots: valeurs }];
+  const rechercheActive = recherche.trim().length > 0;
+  const correspondances = rechercheActive
+    ? valeurs.filter((v) => v.toLowerCase().includes(recherche.trim().toLowerCase()))
+    : valeurs;
+  const peutReplier = !rechercheActive && valeurs.length > REPLI_SEUIL;
+  const affichees = peutReplier && !depliee ? correspondances.slice(0, REPLI_SEUIL) : correspondances;
+
+  // En dessous de 12 étiquettes affichées, pas besoin de classer par lettre : juste visible.
+  const groupes = affichees.length > 12 ? grouperParLettre(affichees) : [{ lettre: '', mots: affichees }];
 
   return (
     <div className="space-y-1.5">
-      {titre && <span className={`font-semibold ${classes.titre}`}>{titre}</span>}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        {titre && <span className={`font-semibold ${classes.titre}`}>{titre}</span>}
+        {valeurs.length > REPLI_SEUIL && (
+          <input
+            type="text"
+            value={recherche}
+            onChange={(e) => setRecherche(e.target.value)}
+            placeholder={`Filtrer (${valeurs.length})...`}
+            className="px-2 py-0.5 text-[11px] rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/30 focus:border-teal-600 transition-colors w-32"
+          />
+        )}
+      </div>
       <div className="space-y-1.5">
         {groupes.map((groupe, idx) => (
           <div key={groupe.lettre || idx} className="flex items-start gap-1.5">
@@ -127,6 +149,18 @@ const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeu
         {valeurs.length === 0 && (
           <span className="text-[11px] text-slate-400 italic">Aucun pour l'instant</span>
         )}
+        {rechercheActive && correspondances.length === 0 && (
+          <span className="text-[11px] text-slate-400 italic">Aucun résultat pour « {recherche} »</span>
+        )}
+        {peutReplier && (
+          <button
+            type="button"
+            onClick={() => setDepliee((v) => !v)}
+            className="text-[11px] font-semibold text-slate-500 hover:text-slate-700 underline cursor-pointer"
+          >
+            {depliee ? 'Replier' : `Voir tout (${valeurs.length})`}
+          </button>
+        )}
       </div>
       <div className="flex gap-1.5 pt-1">
         <input
@@ -154,11 +188,14 @@ const ListeModifiable: React.FC<ListeModifiableProps> = ({ titre, couleur, valeu
   );
 };
 
+type OngletProfil = 'informations' | 'regions' | 'procedures' | 'description' | 'criteres';
+
 export const ClientProfile: React.FC = () => {
   const [profile, setProfile] = useState<ClientProfileType | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
+  const [ongletActif, setOngletActif] = useState<OngletProfil>('informations');
   const toast = useToast();
 
   // Form states
@@ -400,31 +437,34 @@ export const ClientProfile: React.FC = () => {
         </p>
       </div>
 
-      {/* Sommaire : liens rapides vers chaque section de la page */}
-      <nav aria-label="Sections de la page" className="flex flex-wrap gap-2 text-xs">
-        <a href="#profil-informations" className="py-1.5 px-3 rounded-lg font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors">
-          Informations
-        </a>
-        <a href="#profil-regions" className="py-1.5 px-3 rounded-lg font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors">
-          Régions
-        </a>
-        <a href="#profil-procedures" className="py-1.5 px-3 rounded-lg font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors">
-          Procédures
-        </a>
-        <a href="#profil-description" className="py-1.5 px-3 rounded-lg font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors">
-          Description métier
-        </a>
-        {profile?.profilIA && (
-          <a href="#profil-criteres-ia" className="py-1.5 px-3 rounded-lg font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 transition-colors">
-            Mots-clés & organismes
-          </a>
-        )}
+      {/* Onglets : une seule section visible à la fois, pour éviter un long scroll */}
+      <nav aria-label="Sections de la page" className="flex flex-wrap gap-2 text-xs border-b border-slate-200 pb-0">
+        {([
+          ['informations', 'Informations'],
+          ['regions', 'Régions'],
+          ['procedures', 'Procédures'],
+          ['description', 'Description métier'],
+          ...(profile?.profilIA ? ([['criteres', 'Mots-clés & organismes']] as const) : [])
+        ] as const).map(([valeur, libelle]) => (
+          <button
+            key={valeur}
+            type="button"
+            onClick={() => setOngletActif(valeur as OngletProfil)}
+            className={`py-2 px-3 -mb-px rounded-t-lg font-semibold border-b-2 transition-colors cursor-pointer ${
+              ongletActif === valeur
+                ? 'text-teal-700 border-teal-700'
+                : 'text-slate-500 border-transparent hover:text-slate-800 hover:border-slate-300'
+            }`}
+          >
+            {libelle}
+          </button>
+        ))}
       </nav>
 
       {/* Main Form */}
       <form onSubmit={handleSaveGeneral} className="space-y-6">
         {/* Section 1: Informations Générales */}
-        <div id="profil-informations" className="p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4 scroll-mt-4">
+        <div id="profil-informations" className={`p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4 scroll-mt-4 ${ongletActif === 'informations' ? '' : 'hidden'}`}>
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900 pb-2 border-b border-slate-100">
             <Building2 className="w-4 h-4 text-teal-700" />
             <span>Informations de l'entreprise</span>
@@ -508,7 +548,7 @@ export const ClientProfile: React.FC = () => {
         </div>
 
         {/* Section 2: Régions cibles au Cameroun */}
-        <div id="profil-regions" className="p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4 scroll-mt-4">
+        <div id="profil-regions" className={`p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4 scroll-mt-4 ${ongletActif === 'regions' ? '' : 'hidden'}`}>
           <div className="flex items-center justify-between pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <MapPin className="w-4 h-4 text-teal-700" />
@@ -542,7 +582,7 @@ export const ClientProfile: React.FC = () => {
         </div>
 
         {/* Section 3: Types de procédures autorisées */}
-        <div id="profil-procedures" className="p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4 scroll-mt-4">
+        <div id="profil-procedures" className={`p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4 scroll-mt-4 ${ongletActif === 'procedures' ? '' : 'hidden'}`}>
           <div className="flex items-center justify-between pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <FileText className="w-4 h-4 text-teal-700" />
@@ -576,29 +616,30 @@ export const ClientProfile: React.FC = () => {
               );
             })}
           </div>
+        </div>
 
-          <div className="flex justify-end pt-2">
-            <button
-              type="submit"
-              disabled={saving}
-              className="flex items-center gap-2 py-2.5 px-5 rounded-xl text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
-            >
-              <Save className="w-4 h-4" />
-              <span>{saving ? 'Enregistrement...' : 'Enregistrer le profil (régions, procédures, seuils)'}</span>
-            </button>
-          </div>
+        {/* Bouton commun aux 3 onglets du profil général : on ne le cache pas tant que l'un d'eux est actif */}
+        <div className={`flex justify-end ${['informations', 'regions', 'procedures'].includes(ongletActif) ? '' : 'hidden'}`}>
+          <button
+            type="submit"
+            disabled={saving}
+            className="flex items-center gap-2 py-2.5 px-5 rounded-xl text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
+          >
+            <Save className="w-4 h-4" />
+            <span>{saving ? 'Enregistrement...' : 'Enregistrer le profil (régions, procédures, seuils)'}</span>
+          </button>
         </div>
       </form>
 
       {/* Section 4: Prompt Métier & Analyse Sémantique */}
-      <div id="profil-description" className="p-5 rounded-2xl border border-amber-200/80 bg-amber-50/20 shadow-xs space-y-4 scroll-mt-4">
-        <div className="flex items-center gap-2 text-sm font-bold text-slate-900 pb-2 border-b border-amber-200/60">
-          <Sparkles className="w-4 h-4 text-amber-500" />
+      <div id="profil-description" className={`p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4 scroll-mt-4 ${ongletActif === 'description' ? '' : 'hidden'}`}>
+        <div className="flex items-center gap-2 text-sm font-bold text-slate-900 pb-2 border-b border-slate-100">
+          <Sparkles className="w-4 h-4 text-teal-700" />
           <span>Description Métier & Synthèse Sémantique</span>
         </div>
 
         {/* Sources : site web + PDF, utilisées par la proposition ci-dessous */}
-        <div className="p-3 rounded-xl border border-dashed border-amber-300 bg-white/60 space-y-3">
+        <div className="p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 space-y-3">
           <span className="block text-xs font-semibold text-slate-700">
             Sources pour la proposition automatique
           </span>
@@ -617,7 +658,7 @@ export const ClientProfile: React.FC = () => {
                   value={siteWeb}
                   onChange={(e) => setSiteWeb(e.target.value)}
                   placeholder="https://www.mon-entreprise.cm"
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition-colors"
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/30 focus:border-teal-600 transition-colors"
                 />
               </div>
               <button
@@ -645,7 +686,7 @@ export const ClientProfile: React.FC = () => {
                 onDrop={handlePdfDrop}
                 className={`flex items-center gap-2 py-2 px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                   pdfSurvole
-                    ? 'border-amber-400 bg-amber-50 text-amber-800'
+                    ? 'border-teal-400 bg-teal-50 text-teal-800'
                     : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
                 }`}
               >
@@ -672,7 +713,7 @@ export const ClientProfile: React.FC = () => {
               type="button"
               onClick={handleProposerDescription}
               disabled={proposingDescription}
-              className="flex items-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
+              className="flex items-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
             >
               <Wand2 className={`w-4 h-4 ${proposingDescription ? 'animate-pulse' : ''}`} />
               <span>{proposingDescription ? 'Génération en cours...' : 'Proposer une description'}</span>
@@ -728,7 +769,7 @@ export const ClientProfile: React.FC = () => {
             value={promptMetier}
             onChange={(e) => setPromptMetier(e.target.value)}
             placeholder="Exemple : Entreprise de BTP spécialisée en terrassement, voirie urbaine, assainissement et construction d'ouvrages d'art. Nous disposons d'engins lourds à Douala et Yaoundé..."
-            className="w-full p-3 text-xs rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition-colors leading-relaxed"
+            className="w-full p-3 text-xs rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/30 focus:border-teal-600 transition-colors leading-relaxed"
           />
           <div className="flex justify-end mt-2">
             <button
@@ -741,99 +782,99 @@ export const ClientProfile: React.FC = () => {
             </button>
           </div>
         </div>
+      </div>
 
-        {/* Breakdown Card */}
-        {profile?.profilIA && (
-          <div id="profil-criteres-ia" className="p-4 rounded-xl border border-slate-200 bg-white space-y-3 mt-4 scroll-mt-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-900">
-                Critères Sémantiques Extraits
+      {/* Onglet : Mots-clés & organismes (critères sémantiques IA) */}
+      {profile?.profilIA && (
+        <div id="profil-criteres-ia" className={`p-4 rounded-xl border border-slate-200 bg-white space-y-3 scroll-mt-4 ${ongletActif === 'criteres' ? '' : 'hidden'}`}>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <span className="text-xs font-bold text-slate-900">
+              Critères Sémantiques Extraits
+            </span>
+            <div className="flex items-center gap-3">
+              <span className="text-[11px] font-mono text-slate-400">
+                Dernier calcul : {profile.profilIA.dernierCalcul ? formaterDateDouala(profile.profilIA.dernierCalcul) : 'Récent'}
               </span>
-              <div className="flex items-center gap-3">
-                <span className="text-[11px] font-mono text-slate-400">
-                  Dernier calcul : {profile.profilIA.dernierCalcul ? formaterDateDouala(profile.profilIA.dernierCalcul) : 'Récent'}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleRegenerateAi}
-                  disabled={regenerating}
-                  className="flex items-center gap-1.5 py-1 px-2.5 rounded-lg text-[11px] font-semibold text-amber-900 bg-amber-200/80 hover:bg-amber-300 transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
-                >
-                  <RotateCw className={`w-3 h-3 ${regenerating ? 'animate-spin' : ''}`} />
-                  <span>{regenerating ? 'Actualisation...' : 'Actualiser les critères'}</span>
-                </button>
-              </div>
-            </div>
-
-            <p className="text-[11px] text-slate-500">
-              Ce sont les vrais critères utilisés pour sélectionner vos avis : vous pouvez les
-              corriger vous-même, mots par mots.
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <ListeModifiable
-                titre="Activités & Mots cibles inclus :"
-                couleur="emerald"
-                valeurs={critereInclusions}
-                onChange={setCritereInclusions}
-                placeholder="Ajouter un mot-clé..."
-              />
-              <ListeModifiable
-                titre="Mots & Prestations exclus :"
-                couleur="rose"
-                valeurs={critereExclusions}
-                onChange={setCritereExclusions}
-                placeholder="Ajouter un mot à exclure..."
-              />
-            </div>
-
-            <div className="pt-1 border-t border-slate-100">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 pt-3 pb-1.5">
-                <Landmark className="w-3.5 h-3.5 text-teal-700" />
-                <span>Organismes publics visés en priorité</span>
-              </div>
-              <p className="text-[11px] text-slate-500 mb-1.5">
-                Les administrations, mairies, ministères ou organismes auprès desquels vous avez
-                le plus de chances ou d'intérêt à décrocher un marché.
-              </p>
-              <ListeModifiable
-                titre=""
-                couleur="teal"
-                valeurs={critereOrganismes}
-                onChange={setCritereOrganismes}
-                placeholder="Ajouter un organisme..."
-              />
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100">
-              <p className="text-[11px] text-slate-400">
-                Rappel : « Actualiser les critères » (en haut de ce bloc) remplace ces
-                modifications par un nouveau calcul de l'IA.
-              </p>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleRegenerateAi}
-                  disabled={regenerating}
-                  className="flex items-center gap-1.5 py-2 px-3 rounded-lg text-[11px] font-semibold text-amber-900 bg-amber-200/80 hover:bg-amber-300 transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
-                >
-                  <RotateCw className={`w-3 h-3 ${regenerating ? 'animate-spin' : ''}`} />
-                  <span>{regenerating ? 'Actualisation...' : 'Actualiser avec l\'IA'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveCriteres}
-                  disabled={savingCriteres}
-                  className="flex items-center gap-2 py-2 px-4 rounded-xl text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>{savingCriteres ? 'Enregistrement...' : 'Enregistrer les mots-clés et organismes'}</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleRegenerateAi}
+                disabled={regenerating}
+                className="flex items-center gap-1.5 py-1 px-2.5 rounded-lg text-[11px] font-semibold text-amber-900 bg-amber-200/80 hover:bg-amber-300 transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
+              >
+                <RotateCw className={`w-3 h-3 ${regenerating ? 'animate-spin' : ''}`} />
+                <span>{regenerating ? 'Actualisation...' : 'Actualiser les critères'}</span>
+              </button>
             </div>
           </div>
-        )}
-      </div>
+
+          <p className="text-[11px] text-slate-500">
+            Ce sont les vrais critères utilisés pour sélectionner vos avis : vous pouvez les
+            corriger vous-même, mots par mots.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <ListeModifiable
+              titre="Activités & Mots cibles inclus :"
+              couleur="emerald"
+              valeurs={critereInclusions}
+              onChange={setCritereInclusions}
+              placeholder="Ajouter un mot-clé..."
+            />
+            <ListeModifiable
+              titre="Mots & Prestations exclus :"
+              couleur="rose"
+              valeurs={critereExclusions}
+              onChange={setCritereExclusions}
+              placeholder="Ajouter un mot à exclure..."
+            />
+          </div>
+
+          <div className="pt-1 border-t border-slate-100">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 pt-3 pb-1.5">
+              <Landmark className="w-3.5 h-3.5 text-teal-700" />
+              <span>Organismes publics visés en priorité</span>
+            </div>
+            <p className="text-[11px] text-slate-500 mb-1.5">
+              Les administrations, mairies, ministères ou organismes auprès desquels vous avez
+              le plus de chances ou d'intérêt à décrocher un marché.
+            </p>
+            <ListeModifiable
+              titre=""
+              couleur="teal"
+              valeurs={critereOrganismes}
+              onChange={setCritereOrganismes}
+              placeholder="Ajouter un organisme..."
+            />
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <p className="text-[11px] text-slate-400">
+              Rappel : « Actualiser les critères » (en haut de ce bloc) remplace ces
+              modifications par un nouveau calcul de l'IA.
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleRegenerateAi}
+                disabled={regenerating}
+                className="flex items-center gap-1.5 py-2 px-3 rounded-lg text-[11px] font-semibold text-amber-900 bg-amber-200/80 hover:bg-amber-300 transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
+              >
+                <RotateCw className={`w-3 h-3 ${regenerating ? 'animate-spin' : ''}`} />
+                <span>{regenerating ? 'Actualisation...' : 'Actualiser avec l\'IA'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveCriteres}
+                disabled={savingCriteres}
+                className="flex items-center gap-2 py-2 px-4 rounded-xl text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingCriteres ? 'Enregistrement...' : 'Enregistrer les mots-clés et organismes'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
