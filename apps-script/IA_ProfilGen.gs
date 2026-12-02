@@ -1,8 +1,13 @@
 // >>> FICHIER : IA_ProfilGen.gs <<< (à coller dans l'onglet du même nom)
 /**
  * ============================================================================
- * MODULE DE GÉNÉRATION AUTOMATIQUE DES PROFILS CLIENTS (V5.2 — LOT S1b)
+ * MODULE DE GÉNÉRATION AUTOMATIQUE DES PROFILS CLIENTS (V5.3 — LOT S4)
  * ============================================================================
+ * V5.3 (LOT S4) : catégorisation des mots-clés inclus (4 catégories fixes,
+ * appel Gemini séparé après la fusion), stockée en colonne J (Categories_
+ * Inclusion, JSON), additive. Passes A/B : une règle en plus pour rester
+ * générique plutôt que de produire des cas trop spécifiques.
+ *
  * V5.2 (LOT S1b) : les textes générés par l'IA et les profils compacts écrits dans PROFILS_ENRICHIS
  * passent par secNeutraliserLigne / secNeutraliserFormule (SecuriteDonnees.gs, dont ce script
  * dépend) : un texte qui commence par = + - @ n'est plus interprété comme une formule.
@@ -45,6 +50,17 @@ const PROFILE_COMPACT_MAX_TOKENS = 1024;
 const PROFILE_COMPACT_TEMPERATURE = 0.1;
 const PROFILE_COMPACT_TAILLE_MAX = 1200;
 const PROFILE_COMPACT_TAILLE_MIN = 400;
+
+// V5.3 (LOT S4) : catégorisation des mots-clés inclus, pour l'affichage client.
+// 4 catégories fixes, un appel Gemini dédié après la fusion (pas dans les passes
+// A/B/C, pour ne pas perturber leur réglage de rappel). Stockée en colonne J
+// (JSON), sans toucher à Mots_Cles_Inclusion (colonne B) : le moteur de
+// correspondance (MatchingClients.gs) continue de lire cette colonne-là.
+const PROFILE_CATEGORIES = ["Secteurs", "Prestations", "Outils & méthodes", "Zones & marchés"];
+const PROFILE_CATEGORIE_DEFAUT = "Non classé";
+const PROFILE_CAT_MODEL = "gemini-3.5-flash-lite";
+const PROFILE_CAT_MAX_TOKENS = 4096;
+const PROFILE_CAT_TEMPERATURE = 0.1;
 
 // ---------------------------------------------------------------------------
 // LISTE NOIRE PROCÉDURALE
@@ -466,7 +482,11 @@ function iagPasseA_Rappel(nom, promptMetier, contenuSite, apiKey, metriques) {
     "- Termes français ET anglais.\n" +
     "- Inclus les sigles métier reconnus (VRD, BET, EIES, PGES, WASH, APS, APD).\n" +
     "- Inclus les variantes singulier/pluriel.\n" +
-    "- Inclus les termes techniques récurrents.\n\n" +
+    "- Inclus les termes techniques récurrents.\n" +
+    "- Reste GÉNÉRIQUE : préfère un terme qui capte toute une famille d'avis " +
+    "(ex. 'import-export') plutôt qu'un cas particulier trop précis " +
+    "(ex. 'Cameroun-Iran'), sauf si ce cas précis est explicitement central " +
+    "au profil métier.\n\n" +
     "INTERDICTIONS :\n" +
     "- Noms d'organismes/bailleurs (MINEPDED, PNUD, BAD...).\n" +
     "- Termes procéduraux universels (avis d'appel d'offres, marché public, " +
@@ -523,7 +543,10 @@ function iagPasseB_Racines(nom, promptMetier, contenuSite, apiKey, metriques) {
     "RÈGLES :\n" +
     "- Les racines d'UN SEUL mot sont AUTORISÉES dans cette passe.\n" +
     "- Vise 30 à 50 expressions au total (pôles + racines).\n" +
-    "- Termes français ET anglais.\n\n" +
+    "- Termes français ET anglais.\n" +
+    "- Reste GÉNÉRIQUE : préfère un terme qui capte toute une famille d'avis " +
+    "plutôt qu'un cas particulier trop précis (ex. 'import-export' plutôt " +
+    "que 'Cameroun-Iran').\n\n" +
 
     "INTERDICTIONS : mêmes qu'en Passe A.\n\n" +
 
@@ -678,6 +701,119 @@ function iagFusionnerMO(listes) {
   });
   if (unique.length > PROFILE_MAX_MO_FINAL) unique.splice(PROFILE_MAX_MO_FINAL);
   return unique;
+}
+
+// ============================================================================
+// CATÉGORISATION DES MOTS-CLÉS INCLUS (LOT S4)
+// ---------------------------------------------------------------------------
+// Appel Gemini séparé, après la fusion déterministe : classe chaque mot-clé
+// final dans l'une des 4 catégories fixes (PROFILE_CATEGORIES), pour faciliter
+// la recherche côté client. N'ajoute ni ne retire aucun mot-clé : la fonction
+// ne fait que les répartir. Un mot que l'IA aurait oublié de classer, ou
+// classé dans une catégorie inconnue, est replacé dans PROFILE_CATEGORIE_DEFAUT
+// ("Non classé") par le code — jamais par un appel IA supplémentaire.
+// ============================================================================
+
+/**
+ * @param {string} nomEntreprise
+ * @param {string[]} inclusions liste finale déjà fusionnée/dédoublonnée
+ * @param {string} apiKey
+ * @param {Object} [metriques] compteur partagé { appelsGemini }
+ * @return {Object} { "Secteurs": [...], "Prestations": [...], ... } — toutes
+ *   les clés de PROFILE_CATEGORIES + PROFILE_CATEGORIE_DEFAUT, chaque mot de
+ *   `inclusions` apparaissant dans exactement une des listes.
+ */
+function iagCategoriserInclusions(nomEntreprise, inclusions, apiKey, metriques) {
+  const resultatVide = {};
+  PROFILE_CATEGORIES.concat([PROFILE_CATEGORIE_DEFAUT]).forEach(function (c) { resultatVide[c] = []; });
+
+  if (!Array.isArray(inclusions) || inclusions.length === 0) return resultatVide;
+  if (!apiKey || apiKey.length < 20) {
+    resultatVide[PROFILE_CATEGORIE_DEFAUT] = inclusions.slice();
+    return resultatVide;
+  }
+
+  const prompt =
+    "Tu classes des mots-clés métier dans des catégories fixes, pour une " +
+    "plateforme de veille d'appels d'offres au Cameroun.\n\n" +
+    "Entreprise : " + (nomEntreprise || "(non précisé)") + "\n\n" +
+    "CATÉGORIES AUTORISÉES (utilise EXACTEMENT ces 4 noms) :\n" +
+    "- \"Secteurs\" : domaine ou filière d'activité (ex. BTP, santé, agriculture).\n" +
+    "- \"Prestations\" : le type de prestation ou service rendu (ex. construction, " +
+    "consulting, formation, maintenance).\n" +
+    "- \"Outils & méthodes\" : outil, technologie, méthode ou norme (ex. " +
+    "WordPress, SEO, intelligence artificielle, EIES, WASH).\n" +
+    "- \"Zones & marchés\" : zone géographique, marché ou type de clientèle visée " +
+    "(ex. export-import, zone urbaine, marché public).\n\n" +
+    "MOTS-CLÉS À CLASSER (classe CHACUN, sans exception, dans une seule " +
+    "catégorie ; n'en invente aucun, ne reformule aucun) :\n" +
+    JSON.stringify(inclusions) + "\n\n" +
+    "Si un mot ne correspond clairement à aucune des 4 catégories, mets-le " +
+    "quand même dans celle qui s'en rapproche le plus — ne crée JAMAIS de " +
+    "5e catégorie.\n\n" +
+    "Format JSON, une clé par catégorie, valeur = tableau de mots : " +
+    "{ \"Secteurs\": [...], \"Prestations\": [...], \"Outils & méthodes\": [...], " +
+    "\"Zones & marchés\": [...] }";
+
+  const url = PROFILE_URL_BASE + PROFILE_CAT_MODEL + ":generateContent";
+  const payload = {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      responseMimeType: "application/json",
+      temperature: PROFILE_CAT_TEMPERATURE,
+      maxOutputTokens: PROFILE_CAT_MAX_TOKENS
+    }
+  };
+
+  let parsed = null;
+  try {
+    if (typeof iagIncrementerQuota === "function") iagIncrementerQuota("gemini", true);
+    if (metriques) metriques.appelsGemini = (metriques.appelsGemini || 0) + 1;
+
+    const res = UrlFetchApp.fetch(url, {
+      method: "post",
+      contentType: "application/json",
+      headers: { "x-goog-api-key": apiKey },
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
+    if (res.getResponseCode() === 200) {
+      const json = JSON.parse(res.getContentText());
+      const texteBrut = (typeof iagExtraireTexte === "function") ? iagExtraireTexte(json) : "";
+      try { parsed = JSON.parse(texteBrut); }
+      catch (e) {
+        const d = texteBrut.indexOf("{"), f = texteBrut.lastIndexOf("}");
+        if (d !== -1 && f > d) { try { parsed = JSON.parse(texteBrut.substring(d, f + 1)); } catch (e2) { parsed = null; } }
+      }
+    } else {
+      Logger.log("[CATEGORISATION] HTTP " + res.getResponseCode());
+    }
+  } catch (e) {
+    Logger.log("[CATEGORISATION] Exception : " + e.message);
+  }
+
+  // Réconciliation stricte : seuls les mots de `inclusions` sont conservés, chacun
+  // une seule fois. Rien d'inventé par l'IA n'est gardé ; rien d'oublié n'est perdu.
+  const restants = {};
+  inclusions.forEach(function (m) { restants[m] = true; });
+
+  if (parsed && typeof parsed === "object") {
+    PROFILE_CATEGORIES.forEach(function (cat) {
+      const mots = Array.isArray(parsed[cat]) ? parsed[cat] : [];
+      mots.forEach(function (m) {
+        const mTexte = String(m).trim();
+        if (restants[mTexte]) {
+          resultatVide[cat].push(mTexte);
+          delete restants[mTexte];
+        }
+      });
+    });
+  }
+
+  // Tout mot non repris par l'IA (oubli, format inattendu) reste classé, pas perdu.
+  Object.keys(restants).forEach(function (m) { resultatVide[PROFILE_CATEGORIE_DEFAUT].push(m); });
+
+  return resultatVide;
 }
 
 // ============================================================================
@@ -1134,10 +1270,18 @@ function iagGenererProfilClient(idClient) {
     : "[Couv: sans réf] ";
   const commentaireFinal = (prefixeSite + prefixeCouv + "Généré en " + dureeIA + "s").substring(0, 250);
 
+  Logger.log("");
+  Logger.log("─── CATÉGORISATION DES MOTS-CLÉS INCLUS (LOT S4) ───");
+  const categories = iagCategoriserInclusions(client.nom, fusionInc.finales, apiKey, metriques);
+  PROFILE_CATEGORIES.concat([PROFILE_CATEGORIE_DEFAUT]).forEach(function (c) {
+    Logger.log("  " + c + " : " + categories[c].length);
+  });
+
   iagEcrireProfilEnrichi(ss, idClient, {
     inclusions: fusionInc.finales.join(", "),
     exclusions: fusionExc.join(", "),
     moPrioritaires: fusionMo.join(", "),
+    categoriesInclusion: JSON.stringify(categories),
     dateGeneration: Utilities.formatDate(new Date(), "Africa/Douala", "yyyy-MM-dd HH:mm"),
     versionPrompt: versionPrompt,
     commentaire: commentaireFinal,
@@ -1171,19 +1315,24 @@ function iagEcrireProfilEnrichi(ss, idClient, data) {
     feuille.appendRow([
       "ID_Client", "Mots_Cles_Inclusion", "Mots_Cles_Exclusion",
       "MO_Prioritaires", "Date_Generation", "Version_Prompt", "Commentaire_Gen",
-      "Profil_Compact", "Version_Prompt_Compact"
+      "Profil_Compact", "Version_Prompt_Compact", "Categories_Inclusion"
     ]);
-    feuille.getRange(1, 1, 1, 9).setFontWeight("bold")
+    feuille.getRange(1, 1, 1, 10).setFontWeight("bold")
       .setBackground("#0f172a").setFontColor("#ffffff");
     feuille.setFrozenRows(1);
   } else {
-    const entete = feuille.getRange(1, 1, 1, 9).getValues()[0];
+    const entete = feuille.getRange(1, 1, 1, 10).getValues()[0];
     if (!entete[7] || String(entete[7]).trim() === "") {
       feuille.getRange(1, 8).setValue("Profil_Compact")
         .setFontWeight("bold").setBackground("#0f172a").setFontColor("#ffffff");
     }
     if (!entete[8] || String(entete[8]).trim() === "") {
       feuille.getRange(1, 9).setValue("Version_Prompt_Compact")
+        .setFontWeight("bold").setBackground("#0f172a").setFontColor("#ffffff");
+    }
+    // LOT S4 : colonne additive, créée à la volée si elle n'existe pas encore.
+    if (!entete[9] || String(entete[9]).trim() === "") {
+      feuille.getRange(1, 10).setValue("Categories_Inclusion")
         .setFontWeight("bold").setBackground("#0f172a").setFontColor("#ffffff");
     }
   }
@@ -1204,7 +1353,8 @@ function iagEcrireProfilEnrichi(ss, idClient, data) {
     data.versionPrompt,
     data.commentaire,
     data.profilCompact || "",
-    data.versionPromptCompact || ""
+    data.versionPromptCompact || "",
+    data.categoriesInclusion || ""
   ];
   const rowSure = secNeutraliserLigne(row);
   if (ligneCible === -1) feuille.appendRow(rowSure);

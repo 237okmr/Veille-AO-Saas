@@ -161,7 +161,8 @@ function saasLireProfilEnrichi(idClient) {
         dateGeneration:(data[i][4] || "").toString(),
         commentaire:   (data[i][6] || "").toString(),
         profilCompact: (data[i][7] || "").toString(),
-        versionCompact:(data[i][8] || "").toString()
+        versionCompact:(data[i][8] || "").toString(),
+        categoriesInclusion: (data[i][9] || "").toString()
       };
     }
   }
@@ -305,7 +306,8 @@ function saasClientGetProfile(user, e) {
       moPrioritaires: saasSplitCSV(enrichi.moPrioritaires),
       dateGeneration: enrichi.dateGeneration,
       profilCompact: enrichi.profilCompact,
-      commentaire: enrichi.commentaire
+      commentaire: enrichi.commentaire,
+      categoriesInclusion: enrichi.categoriesInclusion || ""
     } : null,
     preferences: prefs,
     compte: {
@@ -464,7 +466,18 @@ function saasClientRegenerateProfile(user, e) {
     nbInclusions: apres ? saasSplitCSV(apres.inclusions).length : 0,
     nbExclusions: apres ? saasSplitCSV(apres.exclusions).length : 0,
     nbMO:         apres ? saasSplitCSV(apres.moPrioritaires).length : 0,
-    profilCompact: apres ? apres.profilCompact : ""
+    profilCompact: apres ? apres.profilCompact : "",
+    // Même forme que /client/profile (GET) : permet au frontend de mettre à jour
+    // uniquement profilIA sans perdre le reste du profil affiché.
+    profilIA: apres ? {
+      inclusions: saasSplitCSV(apres.inclusions),
+      exclusions: saasSplitCSV(apres.exclusions),
+      moPrioritaires: saasSplitCSV(apres.moPrioritaires),
+      dateGeneration: apres.dateGeneration,
+      profilCompact: apres.profilCompact,
+      commentaire: apres.commentaire,
+      categoriesInclusion: apres.categoriesInclusion || ""
+    } : null
   }, "Profil IA régénéré avec succès.", 200);
 }
 
