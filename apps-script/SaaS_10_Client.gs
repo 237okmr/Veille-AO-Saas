@@ -1,4 +1,3 @@
-// >>> FICHIER : SaaS_10_Client.gs <<< (à coller dans l'onglet du même nom)
 /**
  * ============================================================================
  * SAAS — ENDPOINTS CLIENT : PROFIL & COMPTE (V1.2 — LOTS S1b / S2 / S3)
@@ -803,44 +802,119 @@ function saasClientChangePassword(payload, user, e) {
 // Derniere_Execution), déjà alimentée par le pipeline de collecte.
 // ---------------------------------------------------------------------------
 
+// Ajout additif (03/12/2026) : ARMP continue de lire PARAMETRES ci-dessous, sans
+// changement. Les avis des Tâches A et B (Spark/Gemini, hors dépôt) n'écrivent
+// jamais dans PARAMETRES ; leur fraîcheur est donc calculée en LECTURE SEULE
+// depuis TOUS_AO (colonnes Source_Plateforme et Date_Collecte), jamais depuis
+// une table qu'il faudrait tenir à jour à la main.
+const SAAS_SOURCES_BAILLEURS_ONU = ["ONU", "UE", "AFD", "BAD"];
+const SAAS_SOURCES_ONG_INSTITUTIONS = [
+  "NRC", "Première Urgence Internationale", "Action Contre la Faim",
+  "Plan International", "Solidarités International", "NHPC",
+  "BEAC", "OAPI", "BDEAC", "AUF Afrique Centrale"
+];
+
+/** Normalise un texte (minuscules, sans accents, espaces compactés). Réutilise
+ * saasAvisNormaliser_ (SaaS_23_AvisCollectes.gs) si présente, sinon repli local. */
+function saasClientNormaliserTexte_(valeur) {
+  if (typeof saasAvisNormaliser_ === "function") return saasAvisNormaliser_(valeur);
+  if (valeur === null || valeur === undefined) return "";
+  var motifAccents = new RegExp("[" + String.fromCharCode(768) + "-" + String.fromCharCode(879) + "]", "g");
+  return String(valeur).normalize("NFD").replace(motifAccents, "")
+    .toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/**
+ * 📄 SaaS_10_Client.gs — saasClientFraicheurBloc_(nomsSources)
+ * Lecture seule de TOUS_AO : renvoie l'horodatage (ms) du Date_Collecte le plus
+ * récent parmi les lignes dont Source_Plateforme correspond à l'un des noms
+ * donnés (comparaison insensible à la casse et aux accents), ou null si aucune.
+ */
+function saasClientFraicheurBloc_(nomsSources) {
+  const nomFeuille = (typeof SHEET_AO !== "undefined" && SHEET_AO) ? SHEET_AO : "TOUS_AO";
+  const feuille = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nomFeuille);
+  if (!feuille) return null;
+
+  const nbLignes = feuille.getLastRow();
+  const nbCols = feuille.getLastColumn();
+  if (nbLignes < 2 || nbCols < 1) return null;
+
+  const entetes = feuille.getRange(1, 1, 1, nbCols).getValues()[0]
+    .map(function (e) { return saasClientNormaliserTexte_(e).replace(/ /g, "_"); });
+  const colSource = entetes.indexOf("source_plateforme");
+  const colDate = entetes.indexOf("date_collecte");
+  if (colSource < 0 || colDate < 0) return null;
+
+  const cible = nomsSources.map(saasClientNormaliserTexte_);
+  const valeurs = feuille.getRange(2, 1, nbLignes - 1, nbCols).getValues();
+
+  let plusRecente = null;
+  for (let i = 0; i < valeurs.length; i++) {
+    if (cible.indexOf(saasClientNormaliserTexte_(valeurs[i][colSource])) < 0) continue;
+    const brut = valeurs[i][colDate];
+    let ts = null;
+    if (Object.prototype.toString.call(brut) === "[object Date]") {
+      ts = isNaN(brut.getTime()) ? null : brut.getTime();
+    } else if (typeof saasAvisParserDate_ === "function") {
+      ts = saasAvisParserDate_(brut);
+    }
+    if (ts !== null && (plusRecente === null || ts > plusRecente)) plusRecente = ts;
+  }
+  return plusRecente;
+}
+
+/** Construit l'entrée "sources" d'un bloc calculé (Bailleurs et ONU / ONG et institutions). */
+function saasClientBlocSource_(nomAffiche, nomsSources, frequence) {
+  const ts = saasClientFraicheurBloc_(nomsSources);
+  return {
+    plateforme: nomAffiche,
+    urlAccueil: "",
+    actif: ts !== null,
+    frequenceScraping: frequence,
+    derniereExecution: ts !== null ? Utilities.formatDate(new Date(ts), "Africa/Douala", "dd/MM/yyyy HH:mm") : ""
+  };
+}
+
 /**
  * 📄 SaaS_10_Client.gs — saasClientGetSources(user, e)
  * GET /client/sources
  * Lecture seule : renvoie l'état de fraîcheur de chaque source configurée.
+ * ARMP vient de PARAMETRES (colonnes A:E) ; les deux blocs Spark/Gemini
+ * (Bailleurs et ONU, ONG et institutions) sont calculés depuis TOUS_AO.
  */
 function saasClientGetSources(user, e) {
   const nomFeuille = (typeof SHEET_PARAMS !== "undefined") ? SHEET_PARAMS : "PARAMETRES";
   const feuille = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nomFeuille);
   if (!feuille) return saasErreur("Feuille PARAMETRES absente.", 500);
 
+  const sources = [];
   const derniereLigne = feuille.getLastRow();
-  if (derniereLigne < 2) {
-    return saasReponse(true, { sources: [] }, "Aucune source configurée.", 200);
+  if (derniereLigne >= 2) {
+    // Colonnes A:E, à partir de la ligne 2 (ligne 1 = en-têtes)
+    const valeurs = feuille.getRange(2, 1, derniereLigne - 1, 5).getValues();
+    valeurs.forEach(function (v) {
+      const plateforme = (v[0] || "").toString().trim();
+      if (!plateforme) return;
+
+      let derniereExecution = v[4];
+      if (Object.prototype.toString.call(derniereExecution) === "[object Date]") {
+        derniereExecution = Utilities.formatDate(derniereExecution, "Africa/Douala", "dd/MM/yyyy HH:mm");
+      } else {
+        derniereExecution = (derniereExecution || "").toString().trim();
+      }
+
+      sources.push({
+        plateforme: plateforme,
+        urlAccueil: (v[1] || "").toString().trim(),
+        actif: (v[2] || "").toString().trim().toUpperCase() === "OUI",
+        frequenceScraping: (v[3] || "").toString().trim(),
+        derniereExecution: derniereExecution
+      });
+    });
   }
 
-  // Colonnes A:E, à partir de la ligne 2 (ligne 1 = en-têtes)
-  const valeurs = feuille.getRange(2, 1, derniereLigne - 1, 5).getValues();
-  const sources = [];
-
-  valeurs.forEach(function (v) {
-    const plateforme = (v[0] || "").toString().trim();
-    if (!plateforme) return;
-
-    let derniereExecution = v[4];
-    if (Object.prototype.toString.call(derniereExecution) === "[object Date]") {
-      derniereExecution = Utilities.formatDate(derniereExecution, "Africa/Douala", "dd/MM/yyyy HH:mm");
-    } else {
-      derniereExecution = (derniereExecution || "").toString().trim();
-    }
-
-    sources.push({
-      plateforme: plateforme,
-      urlAccueil: (v[1] || "").toString().trim(),
-      actif: (v[2] || "").toString().trim().toUpperCase() === "OUI",
-      frequenceScraping: (v[3] || "").toString().trim(),
-      derniereExecution: derniereExecution
-    });
-  });
+  sources.push(saasClientBlocSource_("Bailleurs et ONU", SAAS_SOURCES_BAILLEURS_ONU, "Quotidienne"));
+  sources.push(saasClientBlocSource_("ONG et institutions", SAAS_SOURCES_ONG_INSTITUTIONS, "Hebdomadaire"));
 
   return saasReponse(true, { sources: sources }, "Sources récupérées.", 200);
 }
@@ -860,7 +934,14 @@ function saasTesterSourcesFraicheur() {
 
   const parsed = JSON.parse(rep.getContent());
   if (parsed.succes && Array.isArray(parsed.donnees.sources)) {
-    Logger.log("✅ " + parsed.donnees.sources.length + " source(s) lue(s) depuis PARAMETRES (colonnes A:E).");
+    Logger.log("✅ " + parsed.donnees.sources.length + " source(s) renvoyée(s) (PARAMETRES + blocs calculés depuis TOUS_AO).");
+    parsed.donnees.sources.forEach(function (s) {
+      Logger.log("   · " + s.plateforme + " — actif=" + s.actif + " — dernière: " + (s.derniereExecution || "(jamais)"));
+    });
+    const noms = parsed.donnees.sources.map(function (s) { return s.plateforme; });
+    if (noms.indexOf("Bailleurs et ONU") === -1 || noms.indexOf("ONG et institutions") === -1) {
+      Logger.log("❌ Un des deux blocs calculés (Bailleurs et ONU / ONG et institutions) est absent.");
+    }
   } else {
     Logger.log("❌ Réponse inattendue.");
   }
