@@ -393,3 +393,53 @@ function uetedTesterTriDate() {
   Logger.log("=================================================");
   Logger.log("✅ Test terminé (lecture seule, rien n'a été écrit ni envoyé).");
 }
+
+// ---------------------------------------------------------------------------
+// FUSION DU TAMPON VERS TOUS_AO (écrit en production — tester en bac à sable
+// avant toute exécution sur le classeur de production)
+// ---------------------------------------------------------------------------
+
+/**
+ * Copie dans TOUS_AO chaque ligne de TED_UE encore au statut NOUVEAU, marque
+ * ensuite cette ligne FUSIONNÉ dans le tampon (jamais supprimée, jamais
+ * refusionnée), puis relance le dédoublonnage habituel (Deduplication.gs) sur
+ * TOUS_AO pour que les nouveaux avis TED soient traités comme n'importe quelle
+ * autre collecte, y compris vis-à-vis des écritures de Spark.
+ */
+function uetedFusionnerVersTousAo() {
+  Logger.log("=================================================");
+  Logger.log("[TED] Fusion de l'onglet " + UETED_TAMPON_NOM + " vers TOUS_AO");
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tampon = ss.getSheetByName(UETED_TAMPON_NOM);
+  const tousAo = ss.getSheetByName("TOUS_AO");
+  if (!tampon || !tousAo) {
+    Logger.log("❌ Onglet " + (tampon ? "TOUS_AO" : UETED_TAMPON_NOM) + " introuvable — abandon.");
+    Logger.log("=================================================");
+    return;
+  }
+
+  const data = tampon.getDataRange().getValues();
+  let fusionnes = 0;
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][14] || "").trim() !== "NOUVEAU") continue;
+    tousAo.appendRow(data[i]);
+    tampon.getRange(i + 1, 15).setValue("FUSIONNÉ");
+    fusionnes++;
+  }
+
+  Logger.log("✅ " + fusionnes + " avis fusionnés vers TOUS_AO.");
+  if (fusionnes > 0) {
+    Logger.log("[TED] Lancement du dédoublonnage habituel sur TOUS_AO...");
+    dedupExecuterPostCollecte();
+  }
+  Logger.log("=================================================");
+}
+
+/**
+ * Enchaîne le remplissage du tampon TED_UE puis la fusion vers TOUS_AO.
+ * Prête à être appelée par un futur déclencheur quotidien (non installé ici).
+ */
+function uetedCollecteQuotidienne() {
+  uetedRemplirTampon();
+  uetedFusionnerVersTousAo();
+}
