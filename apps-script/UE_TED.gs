@@ -12,7 +12,7 @@ const UETED_ENDPOINT = "https://api.ted.europa.eu/v3/notices/search";
 const UETED_CHAMPS = ["publication-number", "notice-title", "buyer-name", "place-of-performance", "deadline-date-lot"];
 const UETED_TAMPON_NOM = "TED_UE";
 const UETED_TAMPON_ENTETES = ["ID_AO", "Numero_Avis", "Date_Collecte", "Date_publication", "Source_Plateforme", "Titre_AO", "Maitre_Ouvrage", "Region", "Type_Procedure", "Type_Budget", "Montant", "Date_Limite", "Lien_Fiche_Detail", "Lien_DAO", "Statut_Traitement", "Type_Publication", "Attributaire_Principal", "Montant_Attribue", "Date_Attribution", "Trace_Doublon"];
-const UETED_FENETRE_JOURS = 30;
+const UETED_FENETRE_JOURS = 180;
 
 /** Appelle l'API TED avec une requête donnée et renvoie la réponse brute (ou l'erreur). */
 function uetedAppeler(requete, limite) {
@@ -191,7 +191,7 @@ function uetedRemplirTampon() {
   const feuille = uetedObtenirOngletTampon();
   const champs = UETED_CHAMPS.concat(["publication-date"]);
   const corps = {
-    query: 'buyer-country = CMR SORT BY publication-date DESC',
+    query: '(buyer-country = CMR OR place-of-performance IN (CMR)) SORT BY publication-date DESC',
     fields: champs,
     page: 1,
     limit: 50,
