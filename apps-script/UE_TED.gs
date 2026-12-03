@@ -10,6 +10,9 @@
 
 const UETED_ENDPOINT = "https://api.ted.europa.eu/v3/notices/search";
 const UETED_CHAMPS = ["publication-number", "notice-title", "buyer-name", "place-of-performance", "deadline-date-lot"];
+const UETED_TAMPON_NOM = "TED_UE";
+const UETED_TAMPON_ENTETES = ["ID_AO", "Numero_Avis", "Date_Collecte", "Date_publication", "Source_Plateforme", "Titre_AO", "Maitre_Ouvrage", "Region", "Type_Procedure", "Type_Budget", "Montant", "Date_Limite", "Lien_Fiche_Detail", "Lien_DAO", "Statut_Traitement", "Type_Publication", "Attributaire_Principal", "Montant_Attribue", "Date_Attribution", "Trace_Doublon"];
+const UETED_FENETRE_JOURS = 30;
 
 /** Appelle l'API TED avec une requête donnée et renvoie la réponse brute (ou l'erreur). */
 function uetedAppeler(requete, limite) {
@@ -123,6 +126,130 @@ function uetedTesterFiltreDate() {
   }
   Logger.log("=================================================");
   Logger.log("✅ Test terminé (lecture seule, rien n'a été écrit ni envoyé).");
+}
+
+// ---------------------------------------------------------------------------
+// REMPLISSAGE DE L'ONGLET TAMPON (écrit UNIQUEMENT dans TED_UE, jamais TOUS_AO)
+// ---------------------------------------------------------------------------
+
+/** Extrait un texte lisible d'un champ TED (chaîne, tableau, ou objet multilingue). */
+function uetedExtraireTexte(valeur) {
+  if (valeur === undefined || valeur === null) return "";
+  if (typeof valeur === "string") return valeur;
+  if (Array.isArray(valeur)) return valeur.join(", ");
+  const preferences = ["fra", "eng"];
+  for (let i = 0; i < preferences.length; i++) {
+    const v = valeur[preferences[i]];
+    if (v && v.length) return v[0];
+  }
+  const clefs = Object.keys(valeur);
+  for (let i = 0; i < clefs.length; i++) {
+    const v = valeur[clefs[i]];
+    if (v && v.length) return v[0];
+  }
+  return "";
+}
+
+/** "2026-09-16+02:00" -> "16-09-2026" (format déjà utilisé dans TOUS_AO). */
+function uetedFormaterDateFr(iso) {
+  if (!iso) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso));
+  if (!m) return String(iso);
+  return m[3] + "-" + m[2] + "-" + m[1];
+}
+
+/** Lien vers la fiche PDF de l'avis, en français si disponible, sinon anglais, sinon la première langue trouvée. */
+function uetedLienNotice(avis) {
+  const pdf = avis.links && avis.links.pdf;
+  if (!pdf) return "";
+  if (pdf.FRA) return pdf.FRA;
+  if (pdf.ENG) return pdf.ENG;
+  const clefs = Object.keys(pdf);
+  return clefs.length ? pdf[clefs[0]] : "";
+}
+
+/** Crée l'onglet TED_UE avec ses en-têtes s'il n'existe pas déjà. */
+function uetedObtenirOngletTampon() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let feuille = ss.getSheetByName(UETED_TAMPON_NOM);
+  if (!feuille) {
+    feuille = ss.insertSheet(UETED_TAMPON_NOM);
+    feuille.appendRow(UETED_TAMPON_ENTETES);
+    feuille.setFrozenRows(1);
+  }
+  return feuille;
+}
+
+/**
+ * Remplit l'onglet TED_UE avec les avis Cameroun (buyer-country = CMR) des
+ * UETED_FENETRE_JOURS derniers jours, non déjà présents. N'ÉCRIT RIEN dans
+ * TOUS_AO. Statut forcé à NOUVEAU ; aucune ligne existante n'est modifiée.
+ */
+function uetedRemplirTampon() {
+  Logger.log("=================================================");
+  Logger.log("[TED] Remplissage de l'onglet " + UETED_TAMPON_NOM + " (fenêtre " + UETED_FENETRE_JOURS + "j)");
+  const feuille = uetedObtenirOngletTampon();
+  const champs = UETED_CHAMPS.concat(["publication-date"]);
+  const corps = {
+    query: 'buyer-country = CMR SORT BY publication-date DESC',
+    fields: champs,
+    page: 1,
+    limit: 50,
+    scope: "ALL",
+    checkQuerySyntax: false,
+    paginationMode: "PAGE_NUMBER"
+  };
+  const options = {
+    method: "post",
+    contentType: "application/json",
+    payload: JSON.stringify(corps),
+    muteHttpExceptions: true
+  };
+  const reponse = UrlFetchApp.fetch(UETED_ENDPOINT, options);
+  if (reponse.getResponseCode() !== 200) {
+    Logger.log("❌ HTTP " + reponse.getResponseCode() + " — abandon, rien écrit.");
+    Logger.log("=================================================");
+    return;
+  }
+  const j = JSON.parse(reponse.getContentText());
+  const avisBruts = j.notices || [];
+
+  const limite = new Date();
+  limite.setDate(limite.getDate() - UETED_FENETRE_JOURS);
+
+  const dataExistante = feuille.getDataRange().getValues();
+  const dejaPresents = new Set();
+  for (let i = 1; i < dataExistante.length; i++) {
+    dejaPresents.add(String(dataExistante[i][1] || "").trim());
+  }
+
+  let ajoutes = 0, horsFenetre = 0, dejaLa = 0;
+  avisBruts.forEach(function (a) {
+    const pd = a["publication-date"];
+    const d = pd ? new Date(pd) : null;
+    if (!d || isNaN(d.getTime()) || d < limite) { horsFenetre++; return; }
+
+    const numero = a["publication-number"] || "";
+    if (!numero || dejaPresents.has(numero)) { dejaLa++; return; }
+
+    const ligne = [
+      "TED_" + numero, numero,
+      Utilities.formatDate(new Date(), "Africa/Douala", "yyyy-MM-dd HH:mm"),
+      uetedFormaterDateFr(pd), "TED (UE)",
+      uetedExtraireTexte(a["notice-title"]), uetedExtraireTexte(a["buyer-name"]),
+      uetedExtraireTexte(a["place-of-performance"]), "", "", "", "",
+      uetedLienNotice(a), "", "NOUVEAU", "Appel_Offres", "", "", "", ""
+    ];
+    feuille.appendRow(ligne);
+    dejaPresents.add(numero);
+    ajoutes++;
+  });
+
+  Logger.log("Avis reçus : " + avisBruts.length + " | ✅ ajoutés : " + ajoutes +
+             " | hors fenêtre " + UETED_FENETRE_JOURS + "j : " + horsFenetre +
+             " | déjà présents : " + dejaLa);
+  Logger.log("(Rien écrit dans TOUS_AO — uniquement dans l'onglet " + UETED_TAMPON_NOM + ".)");
+  Logger.log("=================================================");
 }
 
 /**
