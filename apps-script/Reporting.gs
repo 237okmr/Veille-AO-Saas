@@ -35,6 +35,15 @@ const RM_PROP_DERNIERE_AUDIT_IA = "AUDIT_QUALITE_IA_DERNIERE_EXEC";
 const RM_INTERVALLE_AUDIT_IA_JOURS = 7;
 const RM_TAILLE_ECHANTILLON_AUDIT_IA = 5;
 
+// Sources alimentées par Spark (Gemini, hors dépôt) dont on surveille le silence.
+// "ARMP Cameroun" est exclu : c'est notre propre scraper, déjà suivi par
+// detecterCollecteMuetteRecurrente().
+const RM_SOURCES_SPARK_SURVEILLEES = ["ONU", "BAD", "AFD", "DevelopmentAid", "COLEPS"];
+// Alias connus (libellé observé en minuscules → libellé canonique surveillé).
+const RM_ALIAS_SOURCES_SPARK = { "banque africaine de développement": "BAD" };
+const RM_SEUIL_JOURS_SILENCE_SPARK = 7;
+const RM_FENETRE_JOURS_ACTIVITE_PREALABLE_SPARK = 30;
+
 // ----------------------------------------------------------------------------
 // DÉTECTION D'ENVIRONNEMENT (TEST / PRODUCTION)
 // ----------------------------------------------------------------------------
@@ -215,6 +224,60 @@ function detecterCollecteMuetteRecurrente(metriques) {
     Logger.log(`[SANTÉ COLLECTE] ${RM_SEUIL_SESSIONS_MUETTES} sessions consécutives muettes détectées.`);
   }
   return toutesMuettes;
+}
+
+/**
+ * Détecte les sources Spark (ONU/BAD/AFD/DevelopmentAid/COLEPS) qui n'ont
+ * produit aucun avis dans TOUS_AO depuis RM_SEUIL_JOURS_SILENCE_SPARK jours,
+ * alors qu'elles étaient actives dans les RM_FENETRE_JOURS_ACTIVITE_PREALABLE_SPARK
+ * jours précédents (évite de signaler une source qui n'a jamais été active).
+ * Lecture seule sur TOUS_AO. Retourne la liste des sources muettes (vide si rien).
+ */
+function detecterSourcesSparkMuettes() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const feuille = ss.getSheetByName("TOUS_AO");
+  if (!feuille) return [];
+
+  const data = feuille.getDataRange().getValues();
+  if (data.length <= 1) return [];
+
+  const maintenant = new Date();
+  const debutSilence = new Date(maintenant);
+  debutSilence.setDate(debutSilence.getDate() - RM_SEUIL_JOURS_SILENCE_SPARK);
+  const debutActivitePrealable = new Date(debutSilence);
+  debutActivitePrealable.setDate(debutActivitePrealable.getDate() - RM_FENETRE_JOURS_ACTIVITE_PREALABLE_SPARK);
+
+  const comptesRecents = {};
+  const comptesAnterieurs = {};
+
+  for (let i = 1; i < data.length; i++) {
+    const dateCollecteStr = (data[i][2] || "").toString().trim();
+    if (!dateCollecteStr) continue;
+    const d = new Date(dateCollecteStr);
+    if (isNaN(d.getTime()) || d < debutActivitePrealable) continue;
+
+    let source = (data[i][4] || "").toString().trim();
+    const alias = RM_ALIAS_SOURCES_SPARK[source.toLowerCase()];
+    if (alias) source = alias;
+    if (RM_SOURCES_SPARK_SURVEILLEES.indexOf(source) === -1) continue;
+
+    if (d >= debutSilence) {
+      comptesRecents[source] = (comptesRecents[source] || 0) + 1;
+    } else {
+      comptesAnterieurs[source] = (comptesAnterieurs[source] || 0) + 1;
+    }
+  }
+
+  const muettes = [];
+  RM_SOURCES_SPARK_SURVEILLEES.forEach(function (src) {
+    const etaitActive = (comptesAnterieurs[src] || 0) > 0;
+    const silencieuse = (comptesRecents[src] || 0) === 0;
+    if (etaitActive && silencieuse) muettes.push(src);
+  });
+  if (muettes.length > 0) {
+    Logger.log(`[SANTÉ SOURCES SPARK] Muette(s) depuis ${RM_SEUIL_JOURS_SILENCE_SPARK}j : ${muettes.join(", ")}`);
+  }
+  return muettes;
 }
 
 // ----------------------------------------------------------------------------
@@ -445,6 +508,14 @@ function finaliserEtConsignerRapport(metriques) {
       const msg = `Collecte muette sur ${RM_SEUIL_SESSIONS_MUETTES} sessions consécutives (0 avis inséré ET 0 avis vu hors fenêtre). Le scraper ARMP est peut-être cassé ou bloqué.`;
       metriques.alertesCritiques.push(msg);
       envoyerAlerteCritiqueImmediate("Collecte muette récurrente", msg);
+    }
+
+    const sourcesSparkMuettes = detecterSourcesSparkMuettes();
+    if (sourcesSparkMuettes.length > 0) {
+      const msgSpark = `Aucun avis depuis ${RM_SEUIL_JOURS_SILENCE_SPARK} jours pour : ${sourcesSparkMuettes.join(", ")} ` +
+        `(normalement alimenté par Spark/Gemini, hors ARMP).`;
+      metriques.alertesCritiques.push(msgSpark);
+      envoyerAlerteCritiqueImmediate("Source(s) Spark muette(s)", msgSpark);
     }
 
     if (metriques.retriesErreursIA > 0) {
