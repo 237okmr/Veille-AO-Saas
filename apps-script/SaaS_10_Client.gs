@@ -265,6 +265,10 @@ function saasRouterClient(r, methode, payload, user, e) {
   if (route.indexOf("/stats") === 0 && typeof saasRouterStats === "function") {
     return saasRouterStats(route, methode, payload, user, e);
   }
+  // Étape 1.4 : écran « Mes pièces » (SaaS_32_CoffreFort.gs, lecture seule).
+  if (route.indexOf("/coffre-fort") === 0 && typeof saasRouterCoffreFort === "function") {
+    return saasRouterCoffreFort(route, methode, payload, user, e);
+  }
 
   return saasErreur("Route client inconnue : " + route, 404);
 }

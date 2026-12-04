@@ -12,6 +12,11 @@
  * LIEN_DRIVE, STATUT (formule dans la feuille, ne jamais l'écraser),
  * DATE_MAJ.
  *
+ * ÉTAPE 1.4 (cadrée et codée le 04/12/2026) : écran client « Mes pièces »,
+ * LECTURE SEULE. saasRouterCoffreFort expose GET /client/coffre-fort (délégué
+ * depuis saasRouterClient, SaaS_10_Client.gs) qui renvoie saasCoffreFortResumeClient
+ * du client connecté. Pas d'upload côté client à cette étape (déposé par l'admin).
+ *
  * Fonctions :
  *   saasCoffreFortListerPieces(idClient)  -> lecture seule : les pièces
  *                                            déposées + les pièces requises
@@ -23,6 +28,8 @@
  *   saasCoffreFortTester(idClient)        -> à lancer À LA MAIN (bac à sable
  *                                            ou prod : aucune écriture) pour
  *                                            vérifier sur un client réel.
+ *   saasRouterCoffreFort(route, methode, payload, user, e) -> étape 1.4,
+ *                                            GET /client/coffre-fort.
  * ============================================================================
  */
 
@@ -130,4 +137,23 @@ function saasCoffreFortTester(idClient) {
   Logger.log(JSON.stringify(resume, null, 2));
   Logger.log("=== FIN DU TEST ===");
   return resume;
+}
+
+// ============================================================================
+// ÉTAPE 1.4 — ÉCRAN CLIENT « MES PIÈCES » (LECTURE SEULE)
+// ============================================================================
+// Délégué depuis saasRouterClient (SaaS_10_Client.gs), même principe que
+// saasRouterAlerts / saasRouterStats : les routes /client/coffre-fort/* sont
+// traitées ici, pour garder tout le code du coffre-fort dans ce fichier.
+
+/** GET /client/coffre-fort : résumé en lecture seule du coffre-fort du client connecté. */
+function saasClientCoffreFort(user, e) {
+  const resume = saasCoffreFortResumeClient(user.idClient);
+  return saasReponse(true, resume, "Coffre-fort récupéré.", 200);
+}
+
+/** Routeur délégué pour les routes /client/coffre-fort/*. */
+function saasRouterCoffreFort(route, methode, payload, user, e) {
+  if (route === "/coffre-fort" && methode === "GET") return saasClientCoffreFort(user, e);
+  return saasErreur("Route coffre-fort inconnue : " + route, 404);
 }
