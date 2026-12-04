@@ -1,35 +1,51 @@
-// >>> FICHIER : SaaS_34_ParseurRPAO.gs <<< (NOUVEAU fichier à créer dans l'éditeur Apps Script)
+// >>> FICHIER : SaaS_34_ParseurRPAO.gs <<< (à coller dans l'onglet du même nom)
 /**
  * ============================================================================
- * SAAS — PARSEUR RPAO/TDR (BRIQUE 2 / 5, ÉTAPE 2.2)
+ * SAAS — PARSEUR RPAO/TDR (BRIQUE 2 / 5, ÉTAPE 2.2 — V2, 04/12/2026)
  * ============================================================================
  * Lecture seule. Récupère le PDF du dossier d'appel d'offres (colonne
- * Lien_DAO de TOUS_AO) et le convertit en texte par OCR, via le service
- * avancé Drive API v2 (ajouté au projet le 04/12/2026, identifiant "Drive").
+ * Lien_DAO de TOUS_AO) et l'envoie DIRECTEMENT à Gemini (format inlineData,
+ * PDF en base64) : abandon de l'OCR Drive, bloqué par un quota "User rate
+ * limit exceeded for OCR" dès le premier essai (04/12/2026).
  *
- * CONTOURNEMENT (découvert le 04/12/2026) : le portail pridesoft.armp.cm
- * renvoie une erreur serveur ("value too long for type character varying(32)")
- * sur sa page Lien_DAO, mais cette page contient quand même, dans son HTML,
- * un <iframe> pointant vers le vrai fichier PDF (sous /_lib/file/doc/...).
- * Si la première requête ne renvoie pas un PDF, on cherche cet iframe et on
- * récupère le PDF à cette seconde adresse avant d'abandonner.
+ * NE MODIFIE PAS IA_Gemini.gs : ce fichier construit son propre payload
+ * (texte + PDF en inlineData) et appelle directement les fonctions bas
+ * niveau déjà publiques d'IA_Gemini.gs (iagLireClesGemini, iagTenterGemini,
+ * iagIncrementerQuota, iagLireQuotaJour, iagLirePlafondJour,
+ * iagPlafondAtteint, iagSignalerPlafondAtteint) — mêmes clés, même
+ * compteur de quota journalier, même plafond dur que le reste du pipeline.
+ *
+ * CONTOURNEMENT ARMP (découvert le 04/12/2026, inchangé) : le portail
+ * pridesoft.armp.cm renvoie une erreur serveur ("value too long for type
+ * character varying(32)") sur sa page Lien_DAO, mais cette page contient
+ * quand même, dans son HTML, un <iframe> pointant vers le vrai fichier PDF
+ * (sous /_lib/file/doc/...). Si la première requête ne renvoie pas un PDF,
+ * on cherche cet iframe et on récupère le PDF à cette seconde adresse
+ * avant d'abandonner.
+ *
+ * TESTÉ ET VALIDÉ le 04/12/2026 sur un Lien_DAO réel (ARMP_64837) : PDF
+ * récupéré (1 429 508 octets) et lu correctement par Gemini (titre +
+ * autorité contractante identifiés).
  *
  * N'ÉCRIT RIEN : ni dans CRITERES_EXTRAITS, ni ailleurs. L'écriture (appel
- * Gemini + enregistrement du résultat) est l'étape 2.3, pas encore codée.
- *
- * Le document Google temporaire créé par la conversion OCR est mis à la
- * corbeille juste après la lecture du texte : aucune trace laissée dans
- * Drive au-delà de ce qui est réversible.
+ * Gemini d'extraction + enregistrement du résultat) est l'étape 2.3, pas
+ * encore codée. saasParseurRpaoTester ci-dessous fait un appel Gemini RÉEL
+ * (test de lecture du PDF), mais ne modifie aucune feuille.
  *
  * Fonctions :
- *   saasParseurRpaoRecupererTextePdf_(lienDao) -> { ok, texte, erreur }
- *   saasParseurRpaoTester(lienDao)             -> à lancer À LA MAIN pour
- *                                                  vérifier sur un Lien_DAO
- *                                                  réel (aucune écriture).
+ *   saasParseurRpaoTelechargerBlobPdf_(lienDao) -> { ok, blob, erreur }
+ *   saasParseurRpaoAppellerGeminiAvecPdf_(blob, prompt) -> { ok, texte, erreur }
+ *   saasParseurRpaoTester(lienDao) -> à lancer À LA MAIN pour vérifier sur
+ *                                      un Lien_DAO réel (lecture seule,
+ *                                      1 appel Gemini réel décompté du
+ *                                      quota/plafond journalier habituel).
  * ============================================================================
  */
 
-const SAAS_PARSEUR_RPAO_LANGUE_OCR = "fr";
+const SAAS_PARSEUR_RPAO_PROMPT_TEST =
+  "Confirme que tu peux lire ce document PDF : donne en une phrase son " +
+  "titre probable et le nom de l'autorité contractante si tu les vois. " +
+  "Si le document est illisible ou vide, dis-le clairement.";
 
 /**
  * Télécharge lienDao ; si la réponse n'est pas un PDF, cherche un <iframe>
@@ -84,51 +100,84 @@ function saasParseurRpaoTelechargerBlobPdf_(lienDao) {
 }
 
 /**
- * Télécharge le PDF pointé par lienDao (avec contournement ARMP si besoin)
- * et le convertit en texte par OCR. Lecture seule : ne touche à aucun
- * onglet. Met à la corbeille le document Google temporaire créé pour
- * l'OCR une fois le texte extrait.
+ * Envoie blob (PDF) + prompt directement à Gemini (inlineData, base64).
+ * Réutilise les fonctions bas niveau d'IA_Gemini.gs (clés, compteur de
+ * quota, plafond journalier) SANS modifier ce fichier. Un seul appel
+ * Gemini par invocation (pas de boucle de "scoring par lot" ici).
  */
-function saasParseurRpaoRecupererTextePdf_(lienDao) {
-  if (!lienDao) return { ok: false, erreur: "Lien_DAO vide." };
+function saasParseurRpaoAppellerGeminiAvecPdf_(blob, prompt) {
+  const appelsDuJour = iagLireQuotaJour().count;
+  const plafondJour = iagLirePlafondJour();
+  if (iagPlafondAtteint(appelsDuJour, plafondJour)) {
+    iagSignalerPlafondAtteint(appelsDuJour, plafondJour, null);
+    return { ok: false, erreur: "Plafond journalier d'appels IA atteint (" + appelsDuJour + "/" + plafondJour + ")." };
+  }
 
-  const telechargement = saasParseurRpaoTelechargerBlobPdf_(lienDao);
-  if (!telechargement.ok) return telechargement;
-  const blob = telechargement.blob;
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const params = ss.getSheetByName(SHEET_PARAMS);
+  if (!params) return { ok: false, erreur: "Feuille PARAMETRES introuvable." };
 
-  let idFichierTemp = null;
-  try {
-    const ressource = { title: "OCR_TEMP_" + new Date().getTime(), mimeType: blob.getContentType() };
-    const fichier = Drive.Files.insert(ressource, blob, { ocr: true, ocrLanguage: SAAS_PARSEUR_RPAO_LANGUE_OCR });
-    idFichierTemp = fichier.id;
+  const clesGemini = iagLireClesGemini(params);
+  if (clesGemini.length === 0) return { ok: false, erreur: "Aucune clé Gemini disponible." };
 
-    const doc = DocumentApp.openById(idFichierTemp);
-    const texte = doc.getBody().getText();
-    return { ok: true, texte: texte };
-  } catch (e) {
-    return { ok: false, erreur: "Échec de l'OCR : " + e.message };
-  } finally {
-    if (idFichierTemp) {
-      try {
-        Drive.Files.trash(idFichierTemp);
-      } catch (e2) {
-        Logger.log("⚠️ Impossible de mettre à la corbeille le fichier OCR temporaire " + idFichierTemp + " : " + e2.message);
+  const base64 = Utilities.base64Encode(blob.getBytes());
+  const mimeType = blob.getContentType() || "application/pdf";
+
+  const payload = {
+    contents: [{
+      parts: [
+        { text: prompt },
+        { inlineData: { mimeType: mimeType, data: base64 } }
+      ]
+    }],
+    generationConfig: { temperature: 0.1, maxOutputTokens: 2048 }
+  };
+
+  let derniereErreur = "";
+  for (let m = 0; m < IAG_MODELES_TEXTE.length; m++) {
+    const modele = IAG_MODELES_TEXTE[m];
+    for (let k = 0; k < clesGemini.length; k++) {
+      const cle = clesGemini[k];
+      const r = iagTenterGemini(cle, modele, payload, IAG_URL_BASE);
+      iagIncrementerQuota("gemini", r.succes && !!r.texte);
+
+      if (r.succes && r.texte) {
+        return { ok: true, texte: r.texte, modele: modele };
+      }
+      derniereErreur = "modèle " + modele + " : " + (r.erreur || ("code " + r.code));
+      if (r.code === 429 || r.code >= 500 || r.code === 0) {
+        Utilities.sleep(500);
+        continue;
       }
     }
   }
+
+  return { ok: false, erreur: "Aucun appel Gemini n'a abouti (" + derniereErreur + ")." };
 }
 
-/** À lancer à la main (lecture seule, aucune écriture) pour vérifier sur un Lien_DAO réel. */
+/**
+ * À lancer à la main (lecture seule côté feuilles, mais 1 appel Gemini
+ * réel décompté du quota/plafond journalier habituel) pour vérifier sur
+ * un Lien_DAO réel que le PDF récupéré est bien lisible par Gemini.
+ */
 function saasParseurRpaoTester(lienDao) {
-  Logger.log("=== TEST PARSEUR RPAO — OCR (lecture seule) ===");
+  Logger.log("=== TEST PARSEUR RPAO — PDF direct → Gemini (lecture seule, 1 appel IA réel) ===");
   Logger.log("Lien_DAO : " + lienDao);
-  const resultat = saasParseurRpaoRecupererTextePdf_(lienDao);
+
+  const telechargement = saasParseurRpaoTelechargerBlobPdf_(lienDao);
+  if (!telechargement.ok) {
+    Logger.log("ÉCHEC téléchargement : " + telechargement.erreur);
+    Logger.log("=== FIN DU TEST ===");
+    return telechargement;
+  }
+  Logger.log("PDF récupéré : " + telechargement.blob.getBytes().length + " octets.");
+
+  const resultat = saasParseurRpaoAppellerGeminiAvecPdf_(telechargement.blob, SAAS_PARSEUR_RPAO_PROMPT_TEST);
   if (resultat.ok) {
-    const apercu = resultat.texte.length > 1500 ? resultat.texte.substring(0, 1500) + "…(tronqué)" : resultat.texte;
-    Logger.log("OK — longueur texte : " + resultat.texte.length + " caractères.");
-    Logger.log("Aperçu :\n" + apercu);
+    Logger.log("OK (" + resultat.modele + ") — réponse Gemini :");
+    Logger.log(resultat.texte);
   } else {
-    Logger.log("ÉCHEC : " + resultat.erreur);
+    Logger.log("ÉCHEC Gemini : " + resultat.erreur);
   }
   Logger.log("=== FIN DU TEST ===");
   return resultat;
