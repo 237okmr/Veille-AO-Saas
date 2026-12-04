@@ -53,6 +53,22 @@
  * TESTÉ EN SIMULATION le 04/12/2026 sur CLI_001 / ARMP_64847 (couple réel
  * présent dans ALERTES_A_ENVOYER) : PDF récupéré, critères éliminatoires
  * extraits correctement par Gemini, AUCUNE écriture (simulation: true).
+ * PREMIER VRAI TEST D'ÉCRITURE (feu vert explicite de Gilles) le 04/12/2026
+ * sur le même couple : 1 ligne réelle écrite dans CRITERES_EXTRAITS
+ * (STATUT=EXTRAIT), vérifiée dans le classeur.
+ *
+ * ----------------------------------------------------------------------------
+ * ÉTAPE 2.4 (cadrée et codée le 04/12/2026) : croisement des critères
+ * extraits avec le coffre-fort du client, LECTURE SEULE.
+ * ----------------------------------------------------------------------------
+ * saasParseurRpaoCroiserCoffreFort(idClient, idAO) relit le texte déjà extrait
+ * (CRITERES_EXTRAITS, STATUT=EXTRAIT) et le confronte, par simple recherche de
+ * mots-clés (SAAS_PARSEUR_RPAO_MOTS_CLES_PIECES), à chaque pièce requise du
+ * coffre-fort (saasCoffreFortListerPieces, SaaS_32_CoffreFort.gs non modifié).
+ * Calcul à la volée : aucune écriture, aucun nouvel onglet, pas de mode
+ * simulation nécessaire (rien à protéger). Testé le 04/12/2026 sur
+ * CLI_001 / ARMP_64847 : aucun mot-clé trouvé pour ce dossier (résultat
+ * cohérent, le texte extrait ne mentionnait aucune des 4 pièces).
  *
  * Fonctions :
  *   saasParseurRpaoTelechargerBlobPdf_(lienDao) -> { ok, blob, erreur }
@@ -67,6 +83,12 @@
  *   saasParseurRpaoTesterExtraction(idClient, idAO) -> à lancer À LA MAIN
  *                                      EN PRODUCTION (mode simulation forcé,
  *                                      aucune écriture).
+ *   saasParseurRpaoCroiserCoffreFort(idClient, idAO) -> étape 2.4, lecture
+ *                                      seule, retourne les pièces du
+ *                                      coffre-fort potentiellement à risque
+ *                                      pour cet AO.
+ *   saasParseurRpaoTesterCroisement(idClient, idAO) -> à lancer À LA MAIN
+ *                                      (lecture seule, sans risque).
  * ============================================================================
  */
 
@@ -380,4 +402,82 @@ function saasParseurRpaoTesterExtraction(idClient, idAO) {
   Logger.log(JSON.stringify(resultat, null, 2));
   Logger.log("=== FIN DU TEST ===");
   return resultat;
+}
+
+// ============================================================================
+// ÉTAPE 2.4 — CROISEMENT AVEC LE COFFRE-FORT (LECTURE SEULE)
+// ============================================================================
+
+function saasParseurRpaoLireExtraction_(idClient, idAO) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const feuille = ss.getSheetByName(SAAS_SHEET_CRITERES_EXTRAITS);
+  if (!feuille) return null;
+  const h = saasLireHeader(feuille);
+  const idx = {};
+  h.forEach(function (c, i) { idx[c] = i; });
+  const data = feuille.getDataRange().getValues();
+  let trouve = null;
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][idx.ID_CLIENT] !== idClient) continue;
+    if (data[i][idx.REFERENCE_AO] !== idAO) continue;
+    if ((data[i][idx.STATUT] || "").toString().trim().toUpperCase() !== "EXTRAIT") continue;
+    trouve = { texte: data[i][idx.CRITERES_ELIMINATOIRES] || "", dateExtraction: data[i][idx.DATE_EXTRACTION] || null };
+  }
+  return trouve;
+}
+
+function saasParseurRpaoNormaliser_(texte) {
+  return (texte || "").toString().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+}
+
+const SAAS_PARSEUR_RPAO_MOTS_CLES_PIECES = {
+  ANR: ["anr", "non-redevance", "non redevance"],
+  CNPS: ["cnps"],
+  REGISTRE_COMMERCE: ["registre de commerce", "registre du commerce", "rccm"],
+  DOMICILIATION_BANCAIRE: ["domiciliation bancaire"]
+};
+
+/**
+ * Croise les critères éliminatoires déjà extraits (CRITERES_EXTRAITS) avec les
+ * pièces du coffre-fort du client (SaaS_32_CoffreFort.gs) : recherche de mots-clés
+ * par type de pièce dans le texte des critères, croisée avec le statut de chaque
+ * pièce. Calcul à la volée, lecture seule, aucune écriture, aucun nouvel onglet.
+ */
+function saasParseurRpaoCroiserCoffreFort(idClient, idAO) {
+  if (!idClient || !idAO) return { ok: false, erreur: "idClient et idAO requis." };
+  const extraction = saasParseurRpaoLireExtraction_(idClient, idAO);
+  if (!extraction) return { ok: false, erreur: "Aucune extraction EXTRAIT trouvée pour (" + idClient + ", " + idAO + "). Lancer d'abord saasParseurRpaoExtraireEtEnregistrer." };
+
+  const texteNorm = saasParseurRpaoNormaliser_(extraction.texte);
+  const pieces = saasCoffreFortListerPieces(idClient);
+
+  const resultat = pieces.map(function (p) {
+    const motsCles = SAAS_PARSEUR_RPAO_MOTS_CLES_PIECES[p.typePiece] || [];
+    const motsTrouves = motsCles.filter(function (mc) { return texteNorm.indexOf(mc) !== -1; });
+    return {
+      typePiece: p.typePiece,
+      statutPiece: p.statut,
+      mentionneeDansCriteres: motsTrouves.length > 0,
+      motsClesTrouves: motsTrouves,
+      aRisque: motsTrouves.length > 0 && p.statut !== "VALIDE"
+    };
+  });
+
+  return {
+    ok: true,
+    idClient: idClient,
+    idAO: idAO,
+    dateExtraction: extraction.dateExtraction,
+    pieces: resultat,
+    piecesARisque: resultat.filter(function (r) { return r.aRisque; })
+  };
+}
+
+/** À lancer à la main (aucune écriture, donc sans risque en prod) pour vérifier le croisement. */
+function saasParseurRpaoTesterCroisement(idClient, idAO) {
+  Logger.log("=== TEST CROISEMENT COFFRE-FORT (lecture seule) ===");
+  const r = saasParseurRpaoCroiserCoffreFort(idClient, idAO);
+  Logger.log(JSON.stringify(r, null, 2));
+  Logger.log("=== FIN DU TEST ===");
+  return r;
 }
