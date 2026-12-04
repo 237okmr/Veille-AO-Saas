@@ -1,7 +1,7 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLangue } from '../../context/LangueContext';
-import { LayoutDashboard, Bell, Building2, Sliders, User, CalendarClock, X } from 'lucide-react';
+import { LayoutDashboard, Bell, Building2, Sliders, User, CalendarClock, X, FolderLock } from 'lucide-react';
 import { GROUPES_ADMIN, modulesAdminVisibles } from '../../admin/modules';
 import { LogoMarketAdvisor } from '../brand/LogoMarketAdvisor';
 
@@ -29,6 +29,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'client-alerts', label: 'Mes alertes AO', icon: Bell, count: unreadCount },
     { id: 'client-deadlines', label: 'Calendrier des échéances', icon: CalendarClock },
     { id: 'client-profile', label: 'Profil Entreprise & Critères', icon: Building2 },
+    { id: 'client-coffre-fort', label: 'Mes pièces', icon: FolderLock },
     { id: 'client-preferences', label: 'Notifications & Alertes', icon: Sliders },
     { id: 'client-account', label: 'Mon Compte', icon: User }
   ];

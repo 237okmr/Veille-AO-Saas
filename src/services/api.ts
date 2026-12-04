@@ -33,7 +33,8 @@ import {
   AdminAvisResponse,
   EtatCompte,
   DescriptionProposee,
-  ClientEnrichedProfile
+  ClientEnrichedProfile,
+  CoffreFortResume
 } from '../types';
 
 const TOKEN_KEY = 'cam_marches_token';
@@ -190,6 +191,8 @@ export const api = {
 
   // CLIENT PROFILE & ACCOUNT
   getClientProfile: () => request<ClientProfile>('/client/profile'),
+
+  getCoffreFort: () => request<CoffreFortResume>('/client/coffre-fort'),
 
   updateClientProfile: (payload: Partial<ClientProfile>) =>
     request<ClientProfile>('/client/profile/update', {

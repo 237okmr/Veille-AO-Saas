@@ -5,6 +5,7 @@ import { Sidebar } from './Sidebar';
 import { ClientDashboard } from '../client/ClientDashboard';
 import { ClientAlerts } from '../client/ClientAlerts';
 import { ClientProfile } from '../client/ClientProfile';
+import { ClientCoffreFort } from '../client/ClientCoffreFort';
 import { ClientPreferences } from '../client/ClientPreferences';
 import { ClientDeadlines } from '../client/ClientDeadlines';
 import { ClientAccount } from '../client/ClientAccount';
@@ -98,6 +99,8 @@ export const AppLayout: React.FC = () => {
         return <ClientAlerts />;
       case 'client-profile':
         return <ClientProfile />;
+      case 'client-coffre-fort':
+        return <ClientCoffreFort />;
       case 'client-preferences':
         return <ClientPreferences />;
       case 'client-deadlines':

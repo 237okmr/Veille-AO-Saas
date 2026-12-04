@@ -562,3 +562,24 @@ export interface EtatCompte {
   pilote: { estPilote: boolean; finEssai: string; joursRestants: number | null };
   profilIncomplet: boolean;
 }
+
+export interface CoffreFortPiece {
+  typePiece: string;
+  dateExpiration: string | null;
+  lienDrive: string;
+  statut: 'VALIDE' | 'A_RENOUVELER' | 'EXPIRE' | 'MANQUANTE';
+  dateMaj: string | null;
+  enregistre: boolean;
+}
+
+export interface CoffreFortResume {
+  idClient: string;
+  dossierDriveUrl: string | null;
+  pieces: CoffreFortPiece[];
+  compteurs: {
+    VALIDE: number;
+    A_RENOUVELER: number;
+    EXPIRE: number;
+    MANQUANTE: number;
+  };
+}
