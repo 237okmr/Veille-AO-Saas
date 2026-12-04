@@ -32,6 +32,28 @@
  * encore codée. saasParseurRpaoTester ci-dessous fait un appel Gemini RÉEL
  * (test de lecture du PDF), mais ne modifie aucune feuille.
  *
+ * ----------------------------------------------------------------------------
+ * ÉTAPE 2.3 (cadrée et codée le 04/12/2026) : extraction des critères
+ * éliminatoires + écriture dans CRITERES_EXTRAITS.
+ * ----------------------------------------------------------------------------
+ * N'extrait que pour un (ID_CLIENT, ID_AO) déjà jugé pertinent par le
+ * pipeline de matching existant : une ligne doit exister dans
+ * ALERTES_A_ENVOYER pour ce couple (pas de nouveau calcul de pertinence).
+ * Saute l'extraction (aucun appel Gemini) si une ligne STATUT=EXTRAIT existe
+ * déjà pour ce couple dans CRITERES_EXTRAITS. Plafond : 3 extractions par
+ * client et par jour (Africa/Douala), tous statuts confondus.
+ *
+ * MODE SIMULATION (même convention que SaaS_33_AlerteCoffreFort.gs) :
+ * saasParseurRpaoExtraireEtEnregistrer(idClient, idAO, { simulation: true })
+ * exécute tout (vérifications, téléchargement PDF, appel Gemini réel) mais
+ * N'ÉCRIT RIEN dans CRITERES_EXTRAITS. C'est le seul mode à utiliser pour un
+ * test en production tant que Gilles n'a pas donné un feu vert séparé pour
+ * un vrai test d'écriture.
+ *
+ * TESTÉ EN SIMULATION le 04/12/2026 sur CLI_001 / ARMP_64847 (couple réel
+ * présent dans ALERTES_A_ENVOYER) : PDF récupéré, critères éliminatoires
+ * extraits correctement par Gemini, AUCUNE écriture (simulation: true).
+ *
  * Fonctions :
  *   saasParseurRpaoTelechargerBlobPdf_(lienDao) -> { ok, blob, erreur }
  *   saasParseurRpaoAppellerGeminiAvecPdf_(blob, prompt) -> { ok, texte, erreur }
@@ -39,6 +61,12 @@
  *                                      un Lien_DAO réel (lecture seule,
  *                                      1 appel Gemini réel décompté du
  *                                      quota/plafond journalier habituel).
+ *   saasParseurRpaoExtraireEtEnregistrer(idClient, idAO, options) -> étape
+ *                                      2.3, écrit dans CRITERES_EXTRAITS
+ *                                      sauf si options.simulation est vrai.
+ *   saasParseurRpaoTesterExtraction(idClient, idAO) -> à lancer À LA MAIN
+ *                                      EN PRODUCTION (mode simulation forcé,
+ *                                      aucune écriture).
  * ============================================================================
  */
 
@@ -179,6 +207,177 @@ function saasParseurRpaoTester(lienDao) {
   } else {
     Logger.log("ÉCHEC Gemini : " + resultat.erreur);
   }
+  Logger.log("=== FIN DU TEST ===");
+  return resultat;
+}
+
+// ============================================================================
+// ÉTAPE 2.3 — EXTRACTION DES CRITÈRES ÉLIMINATOIRES + ÉCRITURE
+// ============================================================================
+
+const SAAS_SHEET_CRITERES_EXTRAITS = "CRITERES_EXTRAITS";
+const SAAS_SHEET_ALERTES_A_ENVOYER = "ALERTES_A_ENVOYER";
+const SAAS_PARSEUR_RPAO_PLAFOND_CLIENT_JOUR = 3;
+const SAAS_PARSEUR_RPAO_FUSEAU = "Africa/Douala";
+
+const SAAS_PARSEUR_RPAO_PROMPT_EXTRACTION =
+  "Tu es un expert en analyse de dossiers d'appel d'offres (marchés publics " +
+  "camerounais). Analyse ce PDF (dossier d'appel d'offres / termes de " +
+  "référence) et extrais UNIQUEMENT les critères ÉLIMINATOIRES de " +
+  "recevabilité et de qualification (ceux qui, s'ils ne sont pas respectés, " +
+  "entraînent le rejet pur et simple de l'offre) : agréments/qualifications " +
+  "techniques requis, chiffre d'affaires minimum exigé, capacité financière " +
+  "minimale, références de marchés similaires exigées, pièces " +
+  "administratives obligatoires (attestations fiscales, CNPS, registre de " +
+  "commerce, etc.), garanties de soumission exigées, et toute autre " +
+  "condition de recevabilité stricte. Ignore les critères de notation ou de " +
+  "pondération qui ne sont pas éliminatoires.\n\n" +
+  "Réponds en français, sous forme de liste à puces claire et concise (une " +
+  "ligne par critère, commençant par « - »), sans préambule ni conclusion. " +
+  "Si le document ne mentionne aucun critère éliminatoire identifiable, " +
+  "réponds EXACTEMENT : \"Aucun critère éliminatoire explicite identifié " +
+  "dans ce document.\"";
+
+/** Lecture seule : vrai si une ligne existe dans ALERTES_A_ENVOYER pour (idAO, idClient). */
+function saasParseurRpaoEstPertinentPourClient_(idAO, idClient) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const feuille = ss.getSheetByName(SAAS_SHEET_ALERTES_A_ENVOYER);
+  if (!feuille) return false;
+
+  const h = saasLireHeader(feuille);
+  const idx = {};
+  h.forEach(function (c, i) { idx[c] = i; });
+  if (idx.ID_AO === undefined || idx.ID_CLIENT === undefined) return false;
+
+  const data = feuille.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][idx.ID_AO]).trim() === idAO && String(data[i][idx.ID_CLIENT]).trim() === idClient) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Lecture seule : Lien_DAO de l'AO dans TOUS_AO, ou "" si introuvable. */
+function saasParseurRpaoLienDaoDepuisTousAo_(idAO) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const feuille = ss.getSheetByName(SHEET_AO);
+  if (!feuille) return "";
+
+  const h = saasLireHeader(feuille);
+  const idx = {};
+  h.forEach(function (c, i) { idx[c] = i; });
+  if (idx.ID_AO === undefined || idx.LIEN_DAO === undefined) return "";
+
+  const data = feuille.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][idx.ID_AO]).trim() === idAO) {
+      return String(data[i][idx.LIEN_DAO] || "").trim();
+    }
+  }
+  return "";
+}
+
+/**
+ * Lecture seule : { dejaExtrait, statutExistant, nombreAujourdhui } pour
+ * (idClient, idAO) dans CRITERES_EXTRAITS. "Aujourd'hui" = Africa/Douala.
+ */
+function saasParseurRpaoEtatCriteresExtraits_(feuille, idClient, idAO) {
+  const h = saasLireHeader(feuille);
+  const idx = {};
+  h.forEach(function (c, i) { idx[c] = i; });
+
+  const data = feuille.getDataRange().getValues();
+  const aujourdhui = Utilities.formatDate(new Date(), SAAS_PARSEUR_RPAO_FUSEAU, "yyyy-MM-dd");
+
+  let dejaExtrait = false;
+  let nombreAujourdhui = 0;
+
+  for (let i = 1; i < data.length; i++) {
+    const ligneClient = String(data[i][idx.ID_CLIENT]).trim();
+    if (ligneClient !== idClient) continue;
+
+    const ligneAO = String(data[i][idx.REFERENCE_AO]).trim();
+    const statut = String(data[i][idx.STATUT] || "").trim().toUpperCase();
+    if (ligneAO === idAO && statut === "EXTRAIT") dejaExtrait = true;
+
+    const dateLigne = data[i][idx.DATE_EXTRACTION];
+    if (dateLigne) {
+      const dateStr = Utilities.formatDate(new Date(dateLigne), SAAS_PARSEUR_RPAO_FUSEAU, "yyyy-MM-dd");
+      if (dateStr === aujourdhui) nombreAujourdhui++;
+    }
+  }
+
+  return { dejaExtrait: dejaExtrait, nombreAujourdhui: nombreAujourdhui, idx: idx };
+}
+
+/**
+ * Étape 2.3 : extrait les critères éliminatoires du DAO d'un AO déjà jugé
+ * pertinent pour idClient (vérifié via ALERTES_A_ENVOYER), et enregistre le
+ * résultat dans CRITERES_EXTRAITS — SAUF si options.simulation est vrai,
+ * auquel cas tout s'exécute (vérifications, téléchargement PDF, appel
+ * Gemini réel) mais RIEN n'est écrit.
+ */
+function saasParseurRpaoExtraireEtEnregistrer(idClient, idAO, options) {
+  options = options || {};
+  const simulation = !!options.simulation;
+
+  if (!idClient || !idAO) return { ok: false, erreur: "idClient et idAO requis." };
+
+  if (!saasParseurRpaoEstPertinentPourClient_(idAO, idClient)) {
+    return { ok: false, erreur: "Aucune ligne dans ALERTES_A_ENVOYER pour (" + idAO + ", " + idClient + ") : AO non reconnu comme pertinent pour ce client." };
+  }
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const feuilleCriteres = ss.getSheetByName(SAAS_SHEET_CRITERES_EXTRAITS);
+  if (!feuilleCriteres) return { ok: false, erreur: "Feuille CRITERES_EXTRAITS introuvable." };
+
+  const etat = saasParseurRpaoEtatCriteresExtraits_(feuilleCriteres, idClient, idAO);
+  if (etat.dejaExtrait) {
+    return { ok: true, saute: true, motif: "Déjà extrait (STATUT=EXTRAIT existant), aucun nouvel appel IA." };
+  }
+  if (etat.nombreAujourdhui >= SAAS_PARSEUR_RPAO_PLAFOND_CLIENT_JOUR) {
+    return { ok: false, erreur: "Plafond quotidien atteint (" + etat.nombreAujourdhui + "/" + SAAS_PARSEUR_RPAO_PLAFOND_CLIENT_JOUR + " analyses) pour ce client aujourd'hui." };
+  }
+
+  const lienDao = saasParseurRpaoLienDaoDepuisTousAo_(idAO);
+  if (!lienDao) {
+    return { ok: false, erreur: "Lien_DAO introuvable dans TOUS_AO pour " + idAO + "." };
+  }
+
+  const maintenant = new Date();
+
+  function ecrireLigne_(criteres, statut) {
+    if (simulation) return;
+    feuilleCriteres.appendRow([idClient, idAO, lienDao, criteres, maintenant, statut]);
+  }
+
+  const telechargement = saasParseurRpaoTelechargerBlobPdf_(lienDao);
+  if (!telechargement.ok) {
+    ecrireLigne_("(Échec de récupération du PDF : " + telechargement.erreur + ")", "ERREUR");
+    return { ok: false, erreur: telechargement.erreur, simulation: simulation };
+  }
+
+  const resultat = saasParseurRpaoAppellerGeminiAvecPdf_(telechargement.blob, SAAS_PARSEUR_RPAO_PROMPT_EXTRACTION);
+  if (!resultat.ok) {
+    ecrireLigne_("(Échec de l'extraction IA : " + resultat.erreur + ")", "ERREUR");
+    return { ok: false, erreur: resultat.erreur, simulation: simulation };
+  }
+
+  ecrireLigne_(resultat.texte, "EXTRAIT");
+  return { ok: true, criteres: resultat.texte, modele: resultat.modele, simulation: simulation };
+}
+
+/**
+ * À LANCER À LA MAIN EN PRODUCTION (mode simulation forcé : aucune écriture,
+ * mais PDF réel téléchargé et appel Gemini réel effectué) pour vérifier
+ * l'étape 2.3 sur un (idClient, idAO) réel déjà présent dans ALERTES_A_ENVOYER.
+ */
+function saasParseurRpaoTesterExtraction(idClient, idAO) {
+  Logger.log("=== TEST EXTRACTION CRITÈRES (SIMULATION — aucune écriture) ===");
+  Logger.log("idClient=" + idClient + " | idAO=" + idAO);
+  const resultat = saasParseurRpaoExtraireEtEnregistrer(idClient, idAO, { simulation: true });
+  Logger.log(JSON.stringify(resultat, null, 2));
   Logger.log("=== FIN DU TEST ===");
   return resultat;
 }
