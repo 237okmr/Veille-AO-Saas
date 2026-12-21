@@ -78,6 +78,10 @@ function saasRouterAdmin(r, methode, payload, user, e) {
     }
   }
 
+  // --- Paiements (brique 5, SaaS_37_Paiements.gs) ---
+  if (route === "/paiements" && methode === "GET")                     return saasAdminPaiementsListerStatuts(payload, user, e);
+  if (route === "/paiements/enregistrer" && methode === "POST")        return saasAdminPaiementsEnregistrer(payload, user, e);
+
   return saasErreur("Route admin inconnue : " + route, 404);
 }
 

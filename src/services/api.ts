@@ -36,7 +36,8 @@ import {
   ClientEnrichedProfile,
   CoffreFortResume,
   LiasseResultat,
-  MatchingB2BResultat
+  MatchingB2BResultat,
+  StatutPaiementClient
 } from '../types';
 
 const TOKEN_KEY = 'cam_marches_token';
@@ -541,6 +542,14 @@ export const api = {
     request<User>('/admin/users/toggle', {
       method: 'POST',
       body: JSON.stringify({ idUser, actif })
+    }),
+
+  getAdminPaiements: () => request<StatutPaiementClient[]>('/admin/paiements'),
+
+  enregistrerAdminPaiement: (payload: { idClient: string; montant: number; mode: string; prochaineEcheance: string; note?: string }) =>
+    request<{ ok: boolean }>('/admin/paiements/enregistrer', {
+      method: 'POST',
+      body: JSON.stringify(payload)
     }),
 
   resetAdminUserPassword: (payload: { idUser?: string; email?: string; nouveauMotDePasse: string }) =>

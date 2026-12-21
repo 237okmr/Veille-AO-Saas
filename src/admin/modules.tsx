@@ -9,6 +9,7 @@ import {
   Settings,
   Zap,
   Inbox,
+  CreditCard,
   type LucideIcon
 } from 'lucide-react';
 import type { UserRole } from '../types';
@@ -21,6 +22,7 @@ import { AdminPipeline } from '../components/admin/AdminPipeline';
 import { AdminAudit } from '../components/admin/AdminAudit';
 import { AdminSessions } from '../components/admin/AdminSessions';
 import { AdminSettings } from '../components/admin/AdminSettings';
+import { AdminPaiements } from '../components/admin/AdminPaiements';
 
 /**
  * MANIFESTE DE L'ESPACE ADMINISTRATION
@@ -133,6 +135,16 @@ export const MODULES_ADMIN: ModuleAdmin[] = [
     groupe: 'clients',
     roleMin: 'ADMIN',
     rendu: ({ onNavigate }) => <AdminAlertes onNavigate={onNavigate} />
+  },
+  {
+    id: 'admin-paiements',
+    chemin: '/admin/paiements',
+    label: 'Paiements',
+    titre: 'Suivi des paiements clients',
+    icon: CreditCard,
+    groupe: 'clients',
+    roleMin: 'ADMIN',
+    rendu: () => <AdminPaiements />
   },
 
   // --- Collecte ---

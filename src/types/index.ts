@@ -619,3 +619,13 @@ export interface MatchingB2BResultat {
   motif?: string;
   erreur?: string;
 }
+
+export type StatutPaiement = 'JAMAIS_PAYE' | 'A_JOUR' | 'EN_RETARD';
+
+export interface StatutPaiementClient {
+  idClient: string;
+  nom: string;
+  dernierPaiement: { date: string; montant: number; mode: string } | null;
+  prochaineEcheance: string | null;
+  statut: StatutPaiement;
+}
