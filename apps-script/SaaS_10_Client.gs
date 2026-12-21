@@ -269,6 +269,10 @@ function saasRouterClient(r, methode, payload, user, e) {
   if (route.indexOf("/coffre-fort") === 0 && typeof saasRouterCoffreFort === "function") {
     return saasRouterCoffreFort(route, methode, payload, user, e);
   }
+  // Étape 3.2 : bouton « Assembler la liasse » (SaaS_35_Liasse.gs).
+  if (route.indexOf("/liasse") === 0 && typeof saasRouterLiasse === "function") {
+    return saasRouterLiasse(route, methode, payload, user, e);
+  }
 
   return saasErreur("Route client inconnue : " + route, 404);
 }

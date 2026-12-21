@@ -22,9 +22,12 @@
  * fonction ne peut rien créer (testable sans risque en l'état actuel de la
  * production, où PIECES_CLIENT est encore vide).
  *
- * Pas de bouton côté écran client pour cette étape (reporté après l'étape
- * 1.4 "Mes pièces", qui n'existe pas encore) : fonction testable à la main
- * uniquement.
+ * ÉTAPE 3.2 (cadrée et codée le 21/12/2026) : bouton client « Assembler la
+ * liasse », visible dans AlertDetailModal quand decision = GO.
+ * saasRouterLiasse expose POST /client/liasse/assembler (payload { idAO }),
+ * délégué depuis saasRouterClient (SaaS_10_Client.gs), qui appelle
+ * saasLiasseAssembler(user.idClient, idAO). Mêmes règles qu'avant : bloque
+ * et liste les pièces manquantes si le coffre-fort est incomplet.
  *
  * Fonctions :
  *   saasLiasseAssembler(idClient, idAO) -> { ok, dossierUrl, piecesCopiees }
@@ -32,6 +35,8 @@
  *                                          piecesManquantes } si incomplet.
  *   saasLiasseTester(idClient, idAO)    -> à lancer À LA MAIN pour vérifier
  *                                          sur un client réel.
+ *   saasRouterLiasse(route, methode, payload, user, e) -> étape 3.2,
+ *                                          POST /client/liasse/assembler.
  * ============================================================================
  */
 
@@ -120,4 +125,27 @@ function saasLiasseTester(idClient, idAO) {
   Logger.log(JSON.stringify(r, null, 2));
   Logger.log("=== FIN DU TEST ===");
   return r;
+}
+
+// ============================================================================
+// ÉTAPE 3.2 — BOUTON CLIENT « ASSEMBLER LA LIASSE »
+// ============================================================================
+// Délégué depuis saasRouterClient (SaaS_10_Client.gs), même principe que
+// saasRouterCoffreFort : les routes /client/liasse/* sont traitées ici.
+
+/** POST /client/liasse/assembler : assemble la liasse pour l'AO demandé. */
+function saasClientAssemblerLiasse(payload, user, e) {
+  const idAO = payload && payload.idAO;
+  if (!idAO) return saasErreur("idAO requis.", 400);
+  const resultat = saasLiasseAssembler(user.idClient, idAO);
+  if (!resultat.ok) {
+    return saasReponse(false, resultat, resultat.erreur || "Assemblage impossible.", 409);
+  }
+  return saasReponse(true, resultat, "Liasse assemblée.", 200);
+}
+
+/** Routeur délégué pour les routes /client/liasse/*. */
+function saasRouterLiasse(route, methode, payload, user, e) {
+  if (route === "/liasse/assembler" && methode === "POST") return saasClientAssemblerLiasse(payload, user, e);
+  return saasErreur("Route liasse inconnue : " + route, 404);
 }
