@@ -133,15 +133,18 @@ function saasLiasseTester(idClient, idAO) {
 // Délégué depuis saasRouterClient (SaaS_10_Client.gs), même principe que
 // saasRouterCoffreFort : les routes /client/liasse/* sont traitées ici.
 
-/** POST /client/liasse/assembler : assemble la liasse pour l'AO demandé. */
+/**
+ * POST /client/liasse/assembler : assemble la liasse pour l'AO demandé.
+ * Renvoie toujours succes:true (l'appel a bien été traité) ; c'est
+ * donnees.ok qui indique le résultat métier (liasse assemblée ou
+ * incomplète), pour que le frontend puisse lire piecesManquantes même
+ * en cas d'échec métier.
+ */
 function saasClientAssemblerLiasse(payload, user, e) {
   const idAO = payload && payload.idAO;
   if (!idAO) return saasErreur("idAO requis.", 400);
   const resultat = saasLiasseAssembler(user.idClient, idAO);
-  if (!resultat.ok) {
-    return saasReponse(false, resultat, resultat.erreur || "Assemblage impossible.", 409);
-  }
-  return saasReponse(true, resultat, "Liasse assemblée.", 200);
+  return saasReponse(true, resultat, resultat.ok ? "Liasse assemblée." : (resultat.erreur || "Assemblage incomplet."), 200);
 }
 
 /** Routeur délégué pour les routes /client/liasse/*. */
