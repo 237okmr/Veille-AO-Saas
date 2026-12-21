@@ -35,7 +35,11 @@ import { AlertDetailModal } from './AlertDetailModal';
 import { useToast } from '../../context/ToastContext';
 import { formaterDateDouala } from '../../utils/dates';
 
-export const ClientAlerts: React.FC = () => {
+interface ClientAlertsProps {
+  onNavigate?: (view: string) => void;
+}
+
+export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
   const [alerts, setAlerts] = useState<TenderAlert[]>([]);
   const [counts, setCounts] = useState<AlertCounts | null>(null);
   const [total, setTotal] = useState(0);
@@ -706,6 +710,7 @@ export const ClientAlerts: React.FC = () => {
             setSelectedAlert(updated);
             setAlerts((prev) => prev.map((a) => (a.idMatch === updated.idMatch ? updated : a)));
           }}
+          onNavigate={onNavigate}
         />
       )}
     </div>

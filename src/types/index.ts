@@ -583,3 +583,26 @@ export interface CoffreFortResume {
     MANQUANTE: number;
   };
 }
+
+export interface LiassePieceManquante {
+  typePiece: string;
+  statut: CoffreFortPiece['statut'];
+}
+
+export interface LiassePieceCopiee {
+  ok: boolean;
+  typePiece: string;
+  nomCopie?: string;
+  lienCopie?: string;
+  erreur?: string;
+}
+
+export interface LiasseResultat {
+  ok: boolean;
+  idClient?: string;
+  idAO?: string;
+  dossierUrl?: string;
+  piecesCopiees?: LiassePieceCopiee[];
+  erreur?: string;
+  piecesManquantes?: LiassePieceManquante[];
+}

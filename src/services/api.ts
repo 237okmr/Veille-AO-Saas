@@ -34,7 +34,8 @@ import {
   EtatCompte,
   DescriptionProposee,
   ClientEnrichedProfile,
-  CoffreFortResume
+  CoffreFortResume,
+  LiasseResultat
 } from '../types';
 
 const TOKEN_KEY = 'cam_marches_token';
@@ -193,6 +194,12 @@ export const api = {
   getClientProfile: () => request<ClientProfile>('/client/profile'),
 
   getCoffreFort: () => request<CoffreFortResume>('/client/coffre-fort'),
+
+  assemblerLiasse: (idAO: string) =>
+    request<LiasseResultat>('/client/liasse/assembler', {
+      method: 'POST',
+      body: JSON.stringify({ idAO })
+    }),
 
   updateClientProfile: (payload: Partial<ClientProfile>) =>
     request<ClientProfile>('/client/profile/update', {

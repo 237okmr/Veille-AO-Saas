@@ -96,7 +96,7 @@ export const AppLayout: React.FC = () => {
       case 'client-dashboard':
         return <ClientDashboard onNavigate={handleNavigate} />;
       case 'client-alerts':
-        return <ClientAlerts />;
+        return <ClientAlerts onNavigate={handleNavigate} />;
       case 'client-profile':
         return <ClientProfile />;
       case 'client-coffre-fort':

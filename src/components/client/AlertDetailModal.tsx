@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { TenderAlert, AlertNote } from '../../types';
+import { TenderAlert, AlertNote, LiasseResultat } from '../../types';
 import {
   X,
   Building,
@@ -17,7 +17,9 @@ import {
   ExternalLink,
   MessageSquare,
   Send,
-  AlertCircle
+  AlertCircle,
+  FolderLock,
+  PackageCheck
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
@@ -30,6 +32,7 @@ interface AlertDetailModalProps {
   alert: TenderAlert;
   onClose: () => void;
   onUpdate: (updated: TenderAlert) => void;
+  onNavigate?: (view: string) => void;
 }
 
 const DECISIONS: { value: 'GO' | 'NOGO' | 'EN_ATTENTE'; label: string }[] = [
@@ -56,7 +59,7 @@ function extraireRaisonIgnorer(noteTexte?: string | null): string | null {
   return match ? match[1].trim() : null;
 }
 
-export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClose, onUpdate }) => {
+export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClose, onUpdate, onNavigate }) => {
   const [note, setNote] = useState(alert.noteClient || '');
   const [savingNote, setSavingNote] = useState(false);
   const [state, setState] = useState(alert.etat);
@@ -66,6 +69,9 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
   const [decisionJustification, setDecisionJustification] = useState(alert.decisionJustification || '');
   const [decisionLien, setDecisionLien] = useState(alert.decisionLienComplementaire || '');
   const [savingDecision, setSavingDecision] = useState(false);
+
+  const [assemblingLiasse, setAssemblingLiasse] = useState(false);
+  const [liasseResultat, setLiasseResultat] = useState<LiasseResultat | null>(null);
 
   const [notes, setNotes] = useState<AlertNote[]>([]);
   const [notesLoading, setNotesLoading] = useState(true);
@@ -219,6 +225,24 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
       toast.error('Erreur', err.message);
     } finally {
       setSavingDecision(false);
+    }
+  };
+
+  const handleAssemblerLiasse = async () => {
+    setAssemblingLiasse(true);
+    setLiasseResultat(null);
+    try {
+      const res = await api.assemblerLiasse(alert.idAvis);
+      if (res.donnees) {
+        setLiasseResultat(res.donnees);
+        if (res.donnees.ok) {
+          toast.success('Liasse assemblée');
+        }
+      }
+    } catch (err: any) {
+      toast.error('Erreur', err.message);
+    } finally {
+      setAssemblingLiasse(false);
     }
   };
 
@@ -532,6 +556,67 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
               </Button>
             </div>
           </div>
+
+          {/* Assemblage de la liasse de soumission (visible seulement si décision = GO) */}
+          {decision === 'GO' && (
+            <div className="p-4 rounded-xl border border-teal-200 bg-teal-50/40 space-y-3 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[0.8125rem] font-bold text-teal-900">
+                  <PackageCheck className="w-4 h-4 text-teal-700" />
+                  <span>Liasse de soumission</span>
+                </div>
+                <Button
+                  type="button"
+                  variante="primaire"
+                  taille="sm"
+                  onClick={handleAssemblerLiasse}
+                  disabled={assemblingLiasse}
+                  iconeGauche={PackageCheck}
+                >
+                  {assemblingLiasse ? 'Assemblage...' : 'Assembler la liasse'}
+                </Button>
+              </div>
+
+              {liasseResultat && liasseResultat.ok && (
+                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-[0.8125rem] text-emerald-800 space-y-1.5">
+                  <p className="font-semibold">Liasse assemblée avec succès.</p>
+                  {liasseResultat.dossierUrl && (
+                    <a
+                      href={liasseResultat.dossierUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-teal-700 hover:underline font-medium"
+                    >
+                      Voir le dossier Drive <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {liasseResultat && !liasseResultat.ok && (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-[0.8125rem] text-amber-900 space-y-2">
+                  <p className="font-semibold">
+                    {liasseResultat.erreur || 'Assemblage impossible : pièces manquantes.'}
+                  </p>
+                  {liasseResultat.piecesManquantes && liasseResultat.piecesManquantes.length > 0 && (
+                    <ul className="list-disc list-inside space-y-0.5">
+                      {liasseResultat.piecesManquantes.map((p) => (
+                        <li key={p.typePiece}>{p.typePiece} — {p.statut.toLowerCase().replace('_', ' ')}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onNavigate?.('client-coffre-fort')}
+                    className="inline-flex items-center gap-1.5 text-teal-700 hover:underline font-medium cursor-pointer"
+                  >
+                    <FolderLock className="w-3.5 h-3.5" />
+                    Voir « Mes pièces »
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Note interne */}
           <div className="space-y-2">
