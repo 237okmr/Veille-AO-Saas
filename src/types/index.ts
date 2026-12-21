@@ -606,3 +606,16 @@ export interface LiasseResultat {
   erreur?: string;
   piecesManquantes?: LiassePieceManquante[];
 }
+
+export interface MatchingB2BPartenaire {
+  nom: string;
+  domaine: string;
+}
+
+export interface MatchingB2BResultat {
+  ok: boolean;
+  simulation?: boolean;
+  partenaires?: MatchingB2BPartenaire[];
+  motif?: string;
+  erreur?: string;
+}

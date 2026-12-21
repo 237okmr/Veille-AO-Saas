@@ -35,7 +35,8 @@ import {
   DescriptionProposee,
   ClientEnrichedProfile,
   CoffreFortResume,
-  LiasseResultat
+  LiasseResultat,
+  MatchingB2BResultat
 } from '../types';
 
 const TOKEN_KEY = 'cam_marches_token';
@@ -197,6 +198,12 @@ export const api = {
 
   assemblerLiasse: (idAO: string) =>
     request<LiasseResultat>('/client/liasse/assembler', {
+      method: 'POST',
+      body: JSON.stringify({ idAO })
+    }),
+
+  chercherPartenaire: (idAO: string) =>
+    request<MatchingB2BResultat>('/client/matching/chercher-partenaire', {
       method: 'POST',
       body: JSON.stringify({ idAO })
     }),

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { TenderAlert, AlertNote, LiasseResultat } from '../../types';
+import { TenderAlert, AlertNote, LiasseResultat, MatchingB2BResultat } from '../../types';
 import {
   X,
   Building,
@@ -19,7 +19,8 @@ import {
   Send,
   AlertCircle,
   FolderLock,
-  PackageCheck
+  PackageCheck,
+  Users
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
@@ -72,6 +73,9 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
 
   const [assemblingLiasse, setAssemblingLiasse] = useState(false);
   const [liasseResultat, setLiasseResultat] = useState<LiasseResultat | null>(null);
+
+  const [cherchePartenaire, setCherchePartenaire] = useState(false);
+  const [matchingResultat, setMatchingResultat] = useState<MatchingB2BResultat | null>(null);
 
   const [notes, setNotes] = useState<AlertNote[]>([]);
   const [notesLoading, setNotesLoading] = useState(true);
@@ -243,6 +247,21 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
       toast.error('Erreur', err.message);
     } finally {
       setAssemblingLiasse(false);
+    }
+  };
+
+  const handleChercherPartenaire = async () => {
+    setCherchePartenaire(true);
+    setMatchingResultat(null);
+    try {
+      const res = await api.chercherPartenaire(alert.idAvis);
+      if (res.donnees) {
+        setMatchingResultat(res.donnees);
+      }
+    } catch (err: any) {
+      toast.error('Erreur', err.message);
+    } finally {
+      setCherchePartenaire(false);
     }
   };
 
@@ -613,6 +632,46 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
                     <FolderLock className="w-3.5 h-3.5" />
                     Voir « Mes pièces »
                   </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Recherche de partenaire B2B (visible seulement si décision = GO) */}
+          {decision === 'GO' && (
+            <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-3 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[0.8125rem] font-bold text-indigo-900">
+                  <Users className="w-4 h-4 text-indigo-700" />
+                  <span>Partenaire potentiel</span>
+                </div>
+                <Button
+                  type="button"
+                  variante="primaire"
+                  taille="sm"
+                  onClick={handleChercherPartenaire}
+                  disabled={cherchePartenaire}
+                  iconeGauche={Users}
+                >
+                  {cherchePartenaire ? 'Recherche...' : 'Chercher un partenaire'}
+                </Button>
+              </div>
+
+              {matchingResultat && (matchingResultat.partenaires?.length ?? 0) > 0 && (
+                <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-[0.8125rem] text-indigo-900 space-y-1.5">
+                  <p className="font-semibold">Entreprise(s) partenaire(s) potentielle(s) :</p>
+                  <ul className="list-disc list-inside space-y-0.5">
+                    {matchingResultat.partenaires!.map((p) => (
+                      <li key={p.nom}>{p.nom} — {p.domaine}</li>
+                    ))}
+                  </ul>
+                  <p className="text-indigo-700/80">Contactez Gilles pour organiser la mise en relation.</p>
+                </div>
+              )}
+
+              {matchingResultat && (matchingResultat.partenaires?.length ?? 0) === 0 && (
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[0.8125rem] text-slate-700">
+                  {matchingResultat.motif || 'Aucun partenaire pertinent trouvé.'}
                 </div>
               )}
             </div>
