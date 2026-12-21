@@ -273,6 +273,10 @@ function saasRouterClient(r, methode, payload, user, e) {
   if (route.indexOf("/liasse") === 0 && typeof saasRouterLiasse === "function") {
     return saasRouterLiasse(route, methode, payload, user, e);
   }
+  // Brique 4 : matching B2B (SaaS_36_MatchingB2B.gs).
+  if (route.indexOf("/matching") === 0 && typeof saasRouterMatchingB2B === "function") {
+    return saasRouterMatchingB2B(route, methode, payload, user, e);
+  }
 
   return saasErreur("Route client inconnue : " + route, 404);
 }
