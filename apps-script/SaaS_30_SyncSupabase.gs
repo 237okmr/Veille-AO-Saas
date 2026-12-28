@@ -218,3 +218,41 @@ function saasSyncSupabaseTout() {
   Logger.log(JSON.stringify(resultat));
   return resultat;
 }
+
+/**
+ * Déclencheur horaire (toutes les 15 min) pour saasSyncSupabaseTout.
+ * Installé le 28/12/2026 : sans lui, une décision/note client enregistrée dans
+ * les Sheets n'est recopiée vers Supabase qu'au prochain lancement manuel, et
+ * /api/client/alerts (lecture rapide Supabase) sert alors des données périmées.
+ * Fonction à exécuter pour installer : saasInstallerDeclencheurSyncSupabase
+ * Idempotent : si le déclencheur existe déjà pour saasSyncSupabaseTout, rien n'est créé.
+ * Aucune donnée du classeur n'est modifiée ; aucune suppression de ligne.
+ */
+const SAAS_SYNC_SUPA_HANDLER = "saasSyncSupabaseTout";
+const SAAS_SYNC_SUPA_MINUTES = 15;
+
+function saasListerDeclencheursSyncSupabase() {
+  const liste = ScriptApp.getProjectTriggers().filter(function (t) {
+    return t.getHandlerFunction() === SAAS_SYNC_SUPA_HANDLER;
+  });
+  Logger.log("Déclencheurs " + SAAS_SYNC_SUPA_HANDLER + " : " + liste.length);
+  liste.forEach(function (t) {
+    Logger.log(" - " + t.getUniqueId() + " | " + t.getEventType() + " | " + t.getTriggerSource());
+  });
+  return liste.length;
+}
+
+function saasInstallerDeclencheurSyncSupabase() {
+  const existants = saasListerDeclencheursSyncSupabase();
+  if (existants > 0) {
+    Logger.log("Rien à faire : le déclencheur existe déjà.");
+    return "DEJA_PRESENT";
+  }
+  ScriptApp.newTrigger(SAAS_SYNC_SUPA_HANDLER)
+    .timeBased()
+    .everyMinutes(SAAS_SYNC_SUPA_MINUTES)
+    .create();
+  Logger.log("Déclencheur créé : " + SAAS_SYNC_SUPA_HANDLER + " toutes les " + SAAS_SYNC_SUPA_MINUTES + " minutes.");
+  saasListerDeclencheursSyncSupabase();
+  return "CREE";
+}
