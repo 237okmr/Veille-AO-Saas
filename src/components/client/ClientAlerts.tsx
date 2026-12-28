@@ -542,7 +542,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
                 <div className="space-y-1 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                     <span className="font-mono font-bold text-teal-700 dark:text-teal-400">
-                      {alert.idAvis}
+                      {alert.idAO}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="flex items-center gap-1">
@@ -590,7 +590,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold font-mono bg-teal-50 text-teal-800 border border-teal-200"
                     >
                       <Sparkles className="w-3.5 h-3.5 text-teal-600" />
-                      <span>{alert.scoreMatch}%</span>
+                      <span>{alert.score}%</span>
                     </span>
                   </div>
                 </div>
@@ -599,7 +599,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
               {/* Justification Snippet */}
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs text-slate-600 leading-relaxed">
                 <span className="font-semibold text-slate-800">Analyse de pertinence : </span>
-                <span>{alert.justificationIA}</span>
+                <span>{alert.justification}</span>
               </div>
 
               {/* Bottom metadata & Quick Actions */}

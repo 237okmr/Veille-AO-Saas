@@ -214,7 +214,7 @@ export const ClientDeadlines: React.FC<ClientDeadlinesProps> = ({ onNavigate }) 
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 text-[11px] text-slate-500">
-                          <span className="font-mono font-bold">{alert.idAvis}</span>
+                          <span className="font-mono font-bold">{alert.idAO}</span>
                           <span aria-hidden="true">·</span>
                           <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{alert.region}</span>
                         </div>
@@ -231,7 +231,7 @@ export const ClientDeadlines: React.FC<ClientDeadlinesProps> = ({ onNavigate }) 
                         </span>
                         <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold font-mono bg-teal-50 text-teal-800 border border-teal-200">
                           <Sparkles className="w-3 h-3 text-teal-600" />
-                          {alert.scoreMatch}%
+                          {alert.score}%
                         </span>
                       </div>
                     </div>

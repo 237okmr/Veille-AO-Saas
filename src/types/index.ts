@@ -210,7 +210,7 @@ export interface AdminClientAuditItem {
 
 export interface TenderAlert {
   idMatch: string;
-  idAvis: string;
+  idAO: string;
   idClient: string;
   titre: string;
   maitreOuvrage: string;
@@ -221,13 +221,13 @@ export interface TenderAlert {
   montant: string;
   datePublication: string;
   dateLimite: string;
-  scoreMatch: number;
-  justificationIA: string;
+  score: number;
+  justification: string;
   statut: AlertStatus;
   etat: AlertState;
   lu: boolean;
   noteClient?: string;
-  lienDao?: string;
+  lienDAO?: string;
   secteur?: string;
   decision?: 'GO' | 'NOGO' | 'EN_ATTENTE';
   decisionJustification?: string;

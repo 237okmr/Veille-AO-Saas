@@ -236,7 +236,7 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
     setAssemblingLiasse(true);
     setLiasseResultat(null);
     try {
-      const res = await api.assemblerLiasse(alert.idAvis);
+      const res = await api.assemblerLiasse(alert.idAO);
       if (res.donnees) {
         setLiasseResultat(res.donnees);
         if (res.donnees.ok) {
@@ -254,7 +254,7 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
     setCherchePartenaire(true);
     setMatchingResultat(null);
     try {
-      const res = await api.chercherPartenaire(alert.idAvis);
+      const res = await api.chercherPartenaire(alert.idAO);
       if (res.donnees) {
         setMatchingResultat(res.donnees);
       }
@@ -312,7 +312,7 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
         <div className="flex items-start justify-between p-6 border-b border-slate-200 bg-slate-50/70">
           <div className="space-y-1.5 pr-6">
             <div className="flex items-center gap-2 text-[0.8125rem] font-semibold text-slate-600">
-              <span className="font-mono text-teal-700 font-bold">{alert.idAvis}</span>
+              <span className="font-mono text-teal-700 font-bold">{alert.idAO}</span>
               <span aria-hidden="true">·</span>
               <span>Région {alert.region}</span>
               <span aria-hidden="true">·</span>
@@ -477,10 +477,10 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
                   <Sparkles className="w-4 h-4 text-teal-600" />
                   <span>Score de Pertinence</span>
                 </div>
-                <span className="font-bold font-mono text-base text-teal-800">{alert.scoreMatch}%</span>
+                <span className="font-bold font-mono text-base text-teal-800">{alert.score}%</span>
               </div>
               <div className="w-full bg-teal-200 h-1.5 rounded-full overflow-hidden">
-                <div className="bg-teal-600 h-full rounded-full" style={{ width: `${alert.scoreMatch}%` }} />
+                <div className="bg-teal-600 h-full rounded-full" style={{ width: `${alert.score}%` }} />
               </div>
             </div>
           </div>
@@ -512,7 +512,7 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
               <span>Analyse de correspondance et critères :</span>
             </div>
             <p className="text-[0.875rem] text-slate-700 leading-relaxed">
-              {alert.justificationIA}
+              {alert.justification}
             </p>
           </div>
 
@@ -806,7 +806,7 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
             </div>
 
             {(() => {
-              const lienDaoSur = lienSur(alert.lienDao);
+              const lienDaoSur = lienSur(alert.lienDAO);
               return lienDaoSur ? (
                 <a
                   href={lienDaoSur}

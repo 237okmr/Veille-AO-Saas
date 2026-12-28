@@ -155,7 +155,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) 
         const noDecision = !a.decision || a.decision === 'EN_ATTENTE';
         return isNewOrUnread && noDecision;
       })
-      .sort((a, b) => (b.scoreMatch ?? 0) - (a.scoreMatch ?? 0));
+      .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
   }, [activeAlerts]);
 
   const formatFcfa = (val?: number | string) => {
@@ -453,7 +453,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) 
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-1 flex-1">
                         <div className="flex items-center gap-2 text-[0.8125rem] text-slate-600">
-                          <span className="font-mono font-bold text-teal">{alert.idAvis}</span>
+                          <span className="font-mono font-bold text-teal">{alert.idAO}</span>
                           <span aria-hidden="true">·</span>
                           <span>Région {alert.region}</span>
                           <span aria-hidden="true">·</span>
@@ -465,7 +465,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) 
                       </div>
                       <div className="text-right shrink-0">
                         <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[0.8125rem] font-bold font-mono bg-teal-50 text-teal-800 border border-teal-200">
-                          {alert.scoreMatch}%
+                          {alert.score}%
                         </span>
                       </div>
                     </div>
