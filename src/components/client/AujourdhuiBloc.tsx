@@ -2,6 +2,7 @@ import React from 'react';
 import { TenderAlert } from '../../types';
 import { Card } from '../ui/Card';
 import { Badge, BadgeTone } from '../ui/Badge';
+import { ScoreBadge } from '../ui/ScoreBadge';
 import { joursRestantsDouala } from '../../utils/dates';
 import {
   Clock,
@@ -176,9 +177,11 @@ export const AujourdhuiBloc: React.FC<AujourdhuiBlocProps> = ({
                           <Building className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span className="truncate">{alert.maitreOuvrage}</span>
                         </div>
-                        <div className="font-mono font-semibold text-slate-900 shrink-0">
-                          {formatFcfa(alert.montant)}
-                        </div>
+                        {formatFcfa(alert.montant) !== 'Non précisé' && (
+                          <div className="font-mono font-semibold text-slate-900 shrink-0">
+                            {formatFcfa(alert.montant)}
+                          </div>
+                        )}
                       </div>
                     </button>
                   );
@@ -239,15 +242,8 @@ export const AujourdhuiBloc: React.FC<AujourdhuiBlocProps> = ({
                           </p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.8125rem] font-bold font-mono bg-teal-50 text-teal-800 border border-teal-200">
-                            <Sparkles className="w-3 h-3 text-teal-600" />
-                            {alert.score}%
-                          </span>
-                          {jr === null ? (
-                            <Badge ton="attente" point={false}>
-                              Date à vérifier
-                            </Badge>
-                          ) : (
+                          <ScoreBadge score={alert.score} />
+                          {jr !== null && (
                             <Badge ton={delayTone} point={jr <= 3}>
                               {jr === 0 ? "Aujourd'hui" : `J-${jr}`}
                             </Badge>
@@ -260,9 +256,11 @@ export const AujourdhuiBloc: React.FC<AujourdhuiBlocProps> = ({
                           <Building className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span className="truncate">{alert.maitreOuvrage}</span>
                         </div>
-                        <div className="font-mono font-semibold text-slate-900 shrink-0">
-                          {formatFcfa(alert.montant)}
-                        </div>
+                        {formatFcfa(alert.montant) !== 'Non précisé' && (
+                          <div className="font-mono font-semibold text-slate-900 shrink-0">
+                            {formatFcfa(alert.montant)}
+                          </div>
+                        )}
                       </div>
                     </button>
                   );

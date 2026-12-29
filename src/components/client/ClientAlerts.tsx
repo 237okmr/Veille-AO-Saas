@@ -15,7 +15,6 @@ import {
   Building,
   MapPin,
   Calendar,
-  Sparkles,
   Bookmark,
   BookmarkPlus,
   CheckCircle,
@@ -32,6 +31,7 @@ import {
   X
 } from 'lucide-react';
 import { AlertDetailModal } from './AlertDetailModal';
+import { ScoreBadge } from '../ui/ScoreBadge';
 import { useToast } from '../../context/ToastContext';
 import { formaterDateDouala } from '../../utils/dates';
 
@@ -584,89 +584,89 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
                       NO-GO
                     </span>
                   )}
-                  <div className="text-right">
-                    <span
-                      title="Score de pertinence : correspondance calculée entre cet avis et votre profil d'entreprise"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold font-mono bg-teal-50 text-teal-800 border border-teal-200"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-teal-600" />
-                      <span>{alert.score}%</span>
-                    </span>
-                  </div>
+                  <ScoreBadge score={alert.score} />
                 </div>
               </div>
 
-              {/* Justification Snippet */}
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs text-slate-600 leading-relaxed">
-                <span className="font-semibold text-slate-800">Analyse de pertinence : </span>
-                <span>{alert.justification}</span>
-              </div>
+              {/* Justification Snippet (masqué si vide pour ne pas montrer un champ non rempli) */}
+              {alert.justification && alert.justification.trim() && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs text-slate-600 leading-relaxed">
+                  <span className="font-semibold text-slate-800">Analyse de pertinence : </span>
+                  <span>{alert.justification}</span>
+                </div>
+              )}
 
-              {/* Bottom metadata & Quick Actions */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
-                <div className="flex flex-wrap items-center gap-4 text-slate-500 dark:text-slate-400">
-                  <div className="flex items-center gap-1.5">
-                    <Building className="w-3.5 h-3.5 text-slate-400" />
-                    <span className="font-medium text-slate-700 dark:text-slate-300">{alert.maitreOuvrage}</span>
-                  </div>
+              {/* Bottom metadata (montant/date masqués si non renseignés) */}
+              <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                <div className="flex items-center gap-1.5">
+                  <Building className="w-3.5 h-3.5 text-slate-400" />
+                  <span className="font-medium text-slate-700 dark:text-slate-300">{alert.maitreOuvrage}</span>
+                </div>
+                {formatFcfa(alert.montant) !== 'Non précisé' && (
                   <div className="flex items-center gap-1.5 font-mono font-bold text-slate-900 dark:text-slate-200">
                     <span>{formatFcfa(alert.montant)}</span>
                   </div>
+                )}
+                {formatDate(alert.dateLimite) !== '—' && (
                   <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
                     <Clock className="w-3.5 h-3.5" />
                     <span>Dépôt limite : {formatDate(alert.dateLimite)}</span>
                   </div>
-                </div>
+                )}
+              </div>
 
-                {/* State switch buttons */}
-                <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    onClick={(e) => handleFastStateChange(alert, 'SAUVEGARDE', e)}
-                    className={`p-1.5 rounded-lg border transition-colors ${
-                      alert.etat === 'SAUVEGARDE'
-                        ? 'border-amber-400 bg-amber-50 text-amber-600 dark:bg-amber-950/50'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-amber-500'
-                    }`}
-                    title="Sauvegarder l'alerte"
-                  >
-                    <Bookmark className="w-3.5 h-3.5" />
-                  </button>
+              {/* Actions : toujours visibles, avec leur texte, pour ne rien laisser deviner */}
+              <div
+                className="flex flex-wrap items-center gap-2 pt-1"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedAlert(alert)}
+                  className="flex-1 min-w-[120px] flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Consulter
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={(e) => handleFastStateChange(alert, 'TRAITE', e)}
-                    className={`p-1.5 rounded-lg border transition-colors ${
-                      alert.etat === 'TRAITE'
-                        ? 'border-emerald-400 bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-emerald-500'
-                    }`}
-                    title="Marquer comme traité"
-                  >
-                    <CheckCircle className="w-3.5 h-3.5" />
-                  </button>
+                <button
+                  type="button"
+                  onClick={(e) => handleFastStateChange(alert, 'SAUVEGARDE', e)}
+                  className={`flex-1 min-w-[120px] flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl text-xs font-bold border transition-colors ${
+                    alert.etat === 'SAUVEGARDE'
+                      ? 'border-amber-400 bg-amber-50 text-amber-700 dark:bg-amber-950/50'
+                      : 'border-teal-600 text-teal-700 hover:bg-teal-50 dark:text-teal-400 dark:border-teal-700'
+                  }`}
+                >
+                  <Bookmark className="w-3.5 h-3.5" />
+                  Sauvegarder
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={(e) => handleFastStateChange(alert, 'IGNORE', e)}
-                    className={`p-1.5 rounded-lg border transition-colors ${
-                      alert.etat === 'IGNORE'
-                        ? 'border-slate-400 bg-slate-100 text-slate-600 dark:bg-slate-800'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-600'
-                    }`}
-                    title="Ignorer cette alerte"
-                  >
-                    <EyeOff className="w-3.5 h-3.5" />
-                  </button>
+                <button
+                  type="button"
+                  onClick={(e) => handleFastStateChange(alert, 'TRAITE', e)}
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl text-xs font-bold border transition-colors ${
+                    alert.etat === 'TRAITE'
+                      ? 'border-emerald-400 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  <CheckCircle className="w-3.5 h-3.5" />
+                  Traiter
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setSelectedAlert(alert)}
-                    className="ml-2 py-1 px-2.5 rounded-lg text-xs font-semibold bg-teal-700 text-white hover:bg-teal-800 transition-colors"
-                  >
-                    Consulter
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={(e) => handleFastStateChange(alert, 'IGNORE', e)}
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl text-xs font-bold border transition-colors ${
+                    alert.etat === 'IGNORE'
+                      ? 'border-slate-400 bg-slate-100 text-slate-700 dark:bg-slate-800'
+                      : 'border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400'
+                  }`}
+                >
+                  <EyeOff className="w-3.5 h-3.5" />
+                  Ignorer
+                </button>
               </div>
             </div>
           ))}

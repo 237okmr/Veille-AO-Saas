@@ -27,6 +27,7 @@ import {
 import { PageHeader } from '../ui/PageHeader';
 import { KpiCard } from '../ui/KpiCard';
 import { Button } from '../ui/Button';
+import { ScoreBadge } from '../ui/ScoreBadge';
 import { AlertDetailModal } from './AlertDetailModal';
 import { AujourdhuiBloc } from './AujourdhuiBloc';
 import { parserDateLimite, joursRestantsDouala, formaterDateDouala } from '../../utils/dates';
@@ -463,10 +464,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) 
                           {alert.titre}
                         </h4>
                       </div>
-                      <div className="text-right shrink-0">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[0.8125rem] font-bold font-mono bg-teal-50 text-teal-800 border border-teal-200">
-                          {alert.score}%
-                        </span>
+                      <div className="shrink-0">
+                        <ScoreBadge score={alert.score} />
                       </div>
                     </div>
 
@@ -476,12 +475,16 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) 
                         <span className="truncate">{alert.maitreOuvrage}</span>
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
-                        <span className="font-mono font-semibold text-slate-900">
-                          {formatFcfa(alert.montant)}
-                        </span>
-                        <span className="text-amber-700 font-medium">
-                          Limite : {formaterDateDouala(alert.dateLimite)}
-                        </span>
+                        {formatFcfa(alert.montant) !== 'Non précisé' && (
+                          <span className="font-mono font-semibold text-slate-900">
+                            {formatFcfa(alert.montant)}
+                          </span>
+                        )}
+                        {formaterDateDouala(alert.dateLimite) !== '—' && (
+                          <span className="text-amber-700 font-medium">
+                            Limite : {formaterDateDouala(alert.dateLimite)}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
