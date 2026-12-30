@@ -1,8 +1,14 @@
 // >>> FICHIER : MatchingClients.gs <<< (à coller dans l'onglet du même nom)
 /**
  * ============================================================================
- * SCRIPT 2 : MATCHING CLIENTS V3.5 (LOT S1b)
+ * SCRIPT 2 : MATCHING CLIENTS V3.6 (LOT MO1)
  * ============================================================================
+ * NOUVEAUTÉ V3.6 (LOT MO1) : pour un maître d'ouvrage prioritaire, les mots-clés du client
+ * comptent désormais dans le score, sauf pour les attributions. Avant, un avis noté 3 par l'IA
+ * tombait à 2,7 et n'était pas signalé, alors que le même avis d'un autre acheteur passait.
+ * Sélection des avis envoyés à l'IA et nombre d'appels inchangés.
+ * Test sans écriture, sans e-mail et sans appel IA : mc5TesterMotsClesMoPrioritaire().
+ *
  * NOUVEAUTÉ V3.5 (LOT S1b) : les motifs rédigés par l'IA et les noms de clients écrits dans
  * CACHE_IA et ALERTES_A_ENVOYER passent par secNeutraliserLigne (SecuriteDonnees.gs, dont ce
  * script dépend). Un motif qui commence par « - », « = » ou « + » n'est plus interprété comme
@@ -358,6 +364,15 @@ function mc3CalculerScore(avis, client, ce, resultatIA) {
   };
 }
 
+/**
+ * V3.6 : mots-clés du client présents dans un avis de maître d'ouvrage prioritaire.
+ * Les attributions gardent l'ancien calcul (aucun mot compté).
+ */
+function mc5MotsClesMoPrioritaire(avis, client) {
+  if (avis.typePub === "Attribution") return [];
+  return client.inclusions.filter(function (mc) { return testerPresenceMot(avis.texteComparaison, mc); });
+}
+
 // ---------------------------------------------------------------------------
 // GARDE-FOU EXTRÊME
 // ---------------------------------------------------------------------------
@@ -709,7 +724,7 @@ function executerMatchingClients(metriques) {
           return testerPresenceMot(avis.maitreOuvrageNormalise, mo);
         });
         if (viaMo) {
-          clientsEligibles.push({ client: client, motsTrouves: [], depuisMOPrioritaire: true });
+          clientsEligibles.push({ client: client, motsTrouves: mc5MotsClesMoPrioritaire(avis, client), depuisMOPrioritaire: true });
           pairesEligibles++; pairesViaMo++;
           return;
         }
@@ -1056,4 +1071,74 @@ function mc4TesterFiletDoublonSource() {
   Logger.log("");
   Logger.log("Bilan : " + trouves + " avis auraient été écartés par le filet (aucune écriture effectuée).");
   Logger.log("=== FIN DU TEST ===");
+}
+
+/**
+ * TEST DU LOT MO1 — lecture seule : vérifie la règle V3.6 sur des cas simples, puis rejoue
+ * les 30 derniers jours avec les notes déjà en mémoire (CACHE_IA). Aucune écriture, aucun
+ * e-mail, aucun appel IA.
+ */
+function mc5TesterMotsClesMoPrioritaire() {
+  Logger.log("=== TEST LOT MO1 : MOTS-CLÉS ET MAÎTRE D'OUVRAGE PRIORITAIRE ===");
+  let ok = true;
+  function verifier(libelle, condition) {
+    if (!condition) ok = false;
+    Logger.log((condition ? "✅ " : "❌ ") + libelle);
+  }
+  function score(avis, client, mots, note) {
+    return mc3CalculerScore(avis, client, { motsTrouves: mots, depuisMOPrioritaire: true }, { noteIA: note, motif: "" }).scoreFinal;
+  }
+
+  const client = { inclusions: ["voirie", "bâtiment"], regions: [], procedures: [], montantMin: 0 };
+  const ouvert = { typePub: "Appel_Offres", texteComparaison: "travaux de voirie et de bâtiments mintp", region: "CENTRE", source: "ARMP Cameroun", procedureNormalisee: "AONO", montantValeur: 0 };
+  const attribue = Object.assign({}, ouvert, { typePub: "Attribution" });
+  const mots = mc5MotsClesMoPrioritaire(ouvert, client);
+  verifier("Marché ouvert : 2 mots-clés comptés", mots.length === 2);
+  verifier("Attribution : aucun mot-clé compté", mc5MotsClesMoPrioritaire(attribue, client).length === 0);
+  verifier("Note 3 : 2,7 avant, 3,7 maintenant", score(ouvert, client, [], 3) === 2.7 && score(ouvert, client, mots, 3) === 3.7);
+  verifier("Notes 1 et 2 : toujours sous 3", score(ouvert, client, mots, 1) < 3 && score(ouvert, client, mots, 2) < 3);
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const profils = chargerProfilsEnrichis(ss);
+  const donneesAO = ss.getSheetByName(SHEET_AO).getDataRange().getValues();
+  const donneesAlertes = ss.getSheetByName("ALERTES_A_ENVOYER").getDataRange().getValues();
+  const donneesCache = ss.getSheetByName(MC_SHEET_CACHE).getDataRange().getValues();
+  const alertes = new Set();
+  for (let i = 1; i < donneesAlertes.length; i++) alertes.add(donneesAlertes[i][1] + "__" + donneesAlertes[i][3]);
+  const notes = new Map();
+  for (let i = 1; i < donneesCache.length; i++) notes.set(donneesCache[i][0] + "|" + donneesCache[i][1], Number(donneesCache[i][2]));
+
+  const limite = new Date();
+  limite.setDate(limite.getDate() - 30);
+  const depuis = Utilities.formatDate(limite, "Africa/Douala", "yyyy-MM-dd");
+
+  profils.forEach(function (profil, idClient) {
+    const c = { inclusions: profil.inclusions, regions: [], procedures: [], montantMin: 0 };
+    let debloques = 0, autresNotes = 0, attributions = 0;
+    for (let i = 1; i < donneesAO.length; i++) {
+      const l = donneesAO[i];
+      const collecte = l[2] instanceof Date ? Utilities.formatDate(l[2], "Africa/Douala", "yyyy-MM-dd") : String(l[2] || "");
+      if (collecte < depuis || String(l[14]).toUpperCase() === "DOUBLON") continue;
+      const id = String(l[0] || "").trim();
+      const note = notes.get(id + "|" + idClient);
+      if (!note || alertes.has(id + "__" + idClient)) continue;
+      const mo = nettoyerTexte(l[6]);
+      if (!profil.moPrioritaires.some(function (m) { return testerPresenceMot(mo, m); })) continue;
+      const avis = {
+        typePub: (l[15] || "Appel_Offres").toString().trim(), source: (l[4] || "").toString(), region: "", procedureNormalisee: "", montantValeur: 0,
+        texteComparaison: nettoyerTexte((l[5] || "") + " " + (l[6] || "").toString().trim())
+      };
+      if (profil.exclusions.some(function (ex) { return testerPresenceMot(avis.texteComparaison, ex); })) continue;
+      if (score(avis, c, [], note) >= 3 || score(avis, c, mc5MotsClesMoPrioritaire(avis, c), note) < 3) continue;
+      debloques++;
+      if (note < 3) autresNotes++;
+      if (avis.typePub === "Attribution") attributions++;
+      Logger.log("  · " + idClient + " | note " + note + " | " + id + " | " + String(l[5] || "").substring(0, 90));
+    }
+    Logger.log(idClient + " : " + debloques + " avis de plus auraient été signalés sur 30 jours (dont " + autresNotes + " notés moins de 3).");
+    verifier(idClient + " : aucune attribution débloquée", attributions === 0);
+  });
+
+  Logger.log(ok ? "✅ TEST RÉUSSI (aucune écriture effectuée)." : "❌ TEST EN ÉCHEC : ne pas garder cette version.");
+  return ok;
 }
