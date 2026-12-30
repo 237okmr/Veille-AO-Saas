@@ -174,6 +174,7 @@ function saasSupaConstruireLignesAlertesClient_(client, lignesParIdMatch) {
       procedure: al.procedure || null,
       montant: al.montant || null,
       date_limite: al.dateLimite || null,
+      date_publication: al.datePublication || null,
       lien_detail: al.lienDetail || null,
       lien_dao: al.lienDAO || null,
       source: al.source || null,

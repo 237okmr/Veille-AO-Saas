@@ -971,6 +971,7 @@ function supaAlerteClientVersForme(al: any) {
     procedure: al.procedure || '',
     montant: al.montant || '',
     dateLimite: al.date_limite || '',
+    datePublication: al.date_publication || '',
     lienDetail: al.lien_detail || '',
     lienDAO: al.lien_dao || '',
     source: al.source || '',

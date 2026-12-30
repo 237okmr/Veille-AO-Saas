@@ -222,6 +222,7 @@ function saasChargerAlertesClient(idClient) {
       procedure: avis.procedure || "",
       montant: avis.montant || "",
       dateLimite: avis.dateLimite || "",
+      datePublication: avis.datePub || "",
       lienDetail: avis.lienDetail || "",
       lienDAO: avis.lienDAO || "",
       source: avis.source || "",
