@@ -806,8 +806,8 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
             </div>
           </div>
 
-          {/* Liens annonce officielle / DAO */}
-          <div className="pt-4 border-t border-slate-200 flex flex-wrap gap-2">
+          {/* Liens annonce officielle / DAO : toujours sur une ligne, largeur partagée */}
+          <div className="pt-4 border-t border-slate-200 flex flex-nowrap gap-2">
             {(() => {
               const lienDetailSur = lienSur(alert.lienDetail);
               return lienDetailSur ? (
@@ -815,9 +815,9 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
                   href={lienDetailSur}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-2 min-h-[44px] py-2 px-4 rounded-xl text-[0.8125rem] font-semibold text-teal-800 border border-teal-300 hover:bg-teal-50 transition-colors"
+                  className="flex-1 min-w-0 flex items-center justify-center text-center gap-1.5 min-h-[44px] py-2 px-2 rounded-xl text-[0.75rem] font-semibold text-teal-800 border border-teal-300 hover:bg-teal-50 transition-colors"
                 >
-                  <ExternalLink className="w-4 h-4" />
+                  <ExternalLink className="w-4 h-4 shrink-0" />
                   <span>Voir l'annonce officielle</span>
                 </a>
               ) : null;
@@ -829,18 +829,18 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
                   href={lienDaoAffiche}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-2 min-h-[44px] py-2 px-4 rounded-xl text-[0.8125rem] font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-xs"
+                  className="flex-1 min-w-0 flex items-center justify-center text-center gap-1.5 min-h-[44px] py-2 px-2 rounded-xl text-[0.75rem] font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-xs"
                 >
-                  <Download className="w-4 h-4" />
+                  <Download className="w-4 h-4 shrink-0" />
                   <span>Télécharger le DAO Officiel</span>
                 </a>
               ) : (
                 <button
                   type="button"
                   onClick={() => toast.info('Avis officiel', 'Le lien vers le DAO sera disponible dès publication du complément par l’ARMP.')}
-                  className="flex items-center gap-2 min-h-[44px] py-2 px-4 rounded-xl text-[0.8125rem] font-semibold text-teal-800 border border-teal-300 hover:bg-teal-50 transition-colors cursor-pointer"
+                  className="flex-1 min-w-0 flex items-center justify-center text-center gap-1.5 min-h-[44px] py-2 px-2 rounded-xl text-[0.75rem] font-semibold text-teal-800 border border-teal-300 hover:bg-teal-50 transition-colors cursor-pointer"
                 >
-                  <ExternalLink className="w-4 h-4" />
+                  <ExternalLink className="w-4 h-4 shrink-0" />
                   <span>Consulter sur ARMP</span>
                 </button>
               );
