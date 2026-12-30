@@ -26,6 +26,7 @@ import { api, getToken } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
+import { SidePanel } from '../ui/SidePanel';
 import { formaterDateDouala, formaterDateHeureDouala } from '../../utils/dates';
 import { lienSur, lienDaoPourAffichage } from '../../utils/liensSurs';
 
@@ -305,42 +306,94 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
 
   const raisonIgnoree = extraireRaisonIgnorer(note);
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
-      <div className="relative w-full max-w-3xl rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden my-8 animate-in fade-in zoom-in-95">
-        {/* En-tête de la modale */}
-        <div className="flex items-start justify-between p-6 border-b border-slate-200 bg-slate-50/70">
-          <div className="space-y-1.5 pr-6">
-            <div className="flex items-center gap-2 text-[0.8125rem] font-semibold text-slate-600">
-              <span className="font-mono text-teal-700 font-bold">{alert.idAO}</span>
-              <span aria-hidden="true">·</span>
-              <span>Région {alert.region}</span>
-              <span aria-hidden="true">·</span>
-              <span>Procédure {alert.procedure}</span>
-            </div>
-            <h3 className="text-base font-bold text-slate-900 leading-snug">
-              {alert.titre}
-            </h3>
-            {state === 'IGNORE' && raisonIgnoree && (
-              <div className="pt-1">
-                <Badge ton="neutre" className="text-[0.8125rem]">
-                  Ignorée : {raisonIgnoree}
-                </Badge>
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-200/60 transition-colors cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center"
-            aria-label="Fermer la fenêtre"
-          >
-            <X className="w-5 h-5" />
-          </button>
+  const header = (
+    <div className="flex items-start justify-between p-6">
+      <div className="space-y-1.5 pr-6">
+        <div className="flex items-center gap-2 text-[0.8125rem] font-semibold text-slate-600">
+          <span className="font-mono text-teal-700 font-bold">{alert.idAO}</span>
+          <span aria-hidden="true">·</span>
+          <span>Région {alert.region}</span>
+          <span aria-hidden="true">·</span>
+          <span>Procédure {alert.procedure}</span>
         </div>
+        <h3 className="text-base font-bold text-slate-900 leading-snug">
+          {alert.titre}
+        </h3>
+        {state === 'IGNORE' && raisonIgnoree && (
+          <div className="pt-1">
+            <Badge ton="neutre" className="text-[0.8125rem]">
+              Ignorée : {raisonIgnoree}
+            </Badge>
+          </div>
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={onClose}
+        className="p-2 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-200/60 transition-colors cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center"
+        aria-label="Fermer le panneau"
+      >
+        <X className="w-5 h-5" />
+      </button>
+    </div>
+  );
 
-        <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
-          {/* Panneau contextuel : Pourquoi ignorer cette offre ? */}
+  const footer = (
+    <div className="p-4 flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() => handleStateChange('NOUVEAU')}
+        className={`min-h-[44px] py-1.5 px-3 rounded-lg text-[0.8125rem] font-medium transition-colors cursor-pointer ${
+          state === 'NOUVEAU'
+            ? 'bg-slate-100 text-slate-900'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+        }`}
+      >
+        Nouveau
+      </button>
+      <button
+        type="button"
+        onClick={() => handleStateChange('SAUVEGARDE')}
+        className={`min-h-[44px] flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[0.8125rem] font-medium transition-colors cursor-pointer ${
+          state === 'SAUVEGARDE'
+            ? 'bg-amber-100 text-amber-700'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+        }`}
+      >
+        <Bookmark className="w-3.5 h-3.5" />
+        <span>Sauvegarder</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => handleStateChange('TRAITE')}
+        className={`min-h-[44px] flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[0.8125rem] font-medium transition-colors cursor-pointer ${
+          state === 'TRAITE'
+            ? 'bg-emerald-100 text-emerald-700'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+        }`}
+      >
+        <CheckCircle className="w-3.5 h-3.5" />
+        <span>Traité</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => handleStateChange('IGNORE')}
+        className={`min-h-[44px] flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[0.8125rem] font-medium transition-colors cursor-pointer ${
+          state === 'IGNORE'
+            ? 'bg-slate-200 text-slate-800 font-bold'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+        }`}
+      >
+        <EyeOff className="w-3.5 h-3.5" />
+        <span>Ignorer</span>
+      </button>
+    </div>
+  );
+
+  return (
+    <SidePanel onClose={onClose} header={header} footer={footer}>
+      <div className="p-6 space-y-6">
+        {/* Panneau contextuel : Pourquoi ignorer cette offre ? */}
           {showIgnorePanel && (
             <div
               className="p-5 rounded-2xl bg-amber-50/70 border border-amber-200 shadow-sm space-y-4 animate-in fade-in duration-150"
@@ -450,7 +503,7 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
           )}
 
           {/* Grille des caractéristiques clés */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3">
             <div className="p-3.5 rounded-xl border border-slate-200 bg-white shadow-2xs">
               <div className="flex items-center gap-2 text-[0.8125rem] text-slate-500 mb-1">
                 <Banknote className="w-4 h-4 text-teal-600" />
@@ -753,100 +806,47 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
             </div>
           </div>
 
-          {/* Barre inférieure des actions d'état et DAO */}
-          <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-slate-100">
-              <button
-                type="button"
-                onClick={() => handleStateChange('NOUVEAU')}
-                className={`min-h-[44px] py-1.5 px-3 rounded-lg text-[0.8125rem] font-medium transition-colors cursor-pointer ${
-                  state === 'NOUVEAU'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Nouveau
-              </button>
-              <button
-                type="button"
-                onClick={() => handleStateChange('SAUVEGARDE')}
-                className={`min-h-[44px] flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[0.8125rem] font-medium transition-colors cursor-pointer ${
-                  state === 'SAUVEGARDE'
-                    ? 'bg-white text-amber-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Bookmark className="w-3.5 h-3.5" />
-                <span>Sauvegarder</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleStateChange('TRAITE')}
-                className={`min-h-[44px] flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[0.8125rem] font-medium transition-colors cursor-pointer ${
-                  state === 'TRAITE'
-                    ? 'bg-white text-emerald-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <CheckCircle className="w-3.5 h-3.5" />
-                <span>Traité</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleStateChange('IGNORE')}
-                className={`min-h-[44px] flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[0.8125rem] font-medium transition-colors cursor-pointer ${
-                  state === 'IGNORE'
-                    ? 'bg-white text-slate-700 font-bold shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <EyeOff className="w-3.5 h-3.5" />
-                <span>Ignorer</span>
-              </button>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {(() => {
-                const lienDetailSur = lienSur(alert.lienDetail);
-                return lienDetailSur ? (
-                  <a
-                    href={lienDetailSur}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-2 min-h-[44px] py-2 px-4 rounded-xl text-[0.8125rem] font-semibold text-teal-800 border border-teal-300 hover:bg-teal-50 transition-colors"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                    <span>Voir l'annonce officielle</span>
-                  </a>
-                ) : null;
-              })()}
-              {(() => {
-                const lienDaoAffiche = lienDaoPourAffichage(alert.lienDAO, getToken());
-                return lienDaoAffiche ? (
-                  <a
-                    href={lienDaoAffiche}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-2 min-h-[44px] py-2 px-4 rounded-xl text-[0.8125rem] font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-xs"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Télécharger le DAO Officiel</span>
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => toast.info('Avis officiel', 'Le lien vers le DAO sera disponible dès publication du complément par l’ARMP.')}
-                    className="flex items-center gap-2 min-h-[44px] py-2 px-4 rounded-xl text-[0.8125rem] font-semibold text-teal-800 border border-teal-300 hover:bg-teal-50 transition-colors cursor-pointer"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                    <span>Consulter sur ARMP</span>
-                  </button>
-                );
-              })()}
-            </div>
+          {/* Liens annonce officielle / DAO */}
+          <div className="pt-4 border-t border-slate-200 flex flex-wrap gap-2">
+            {(() => {
+              const lienDetailSur = lienSur(alert.lienDetail);
+              return lienDetailSur ? (
+                <a
+                  href={lienDetailSur}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-2 min-h-[44px] py-2 px-4 rounded-xl text-[0.8125rem] font-semibold text-teal-800 border border-teal-300 hover:bg-teal-50 transition-colors"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  <span>Voir l'annonce officielle</span>
+                </a>
+              ) : null;
+            })()}
+            {(() => {
+              const lienDaoAffiche = lienDaoPourAffichage(alert.lienDAO, getToken());
+              return lienDaoAffiche ? (
+                <a
+                  href={lienDaoAffiche}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-2 min-h-[44px] py-2 px-4 rounded-xl text-[0.8125rem] font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-xs"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Télécharger le DAO Officiel</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => toast.info('Avis officiel', 'Le lien vers le DAO sera disponible dès publication du complément par l’ARMP.')}
+                  className="flex items-center gap-2 min-h-[44px] py-2 px-4 rounded-xl text-[0.8125rem] font-semibold text-teal-800 border border-teal-300 hover:bg-teal-50 transition-colors cursor-pointer"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  <span>Consulter sur ARMP</span>
+                </button>
+              );
+            })()}
           </div>
         </div>
-      </div>
-    </div>
+    </SidePanel>
   );
 };

@@ -16,6 +16,7 @@ import { useToast } from '../../../context/ToastContext';
 import { exportAlertsToCsv } from '../../../utils/exportCsv';
 import { formaterDateDouala, formaterDateHeureDouala } from '../../../utils/dates';
 import { lienSur, lienDaoPourAffichage } from '../../../utils/liensSurs';
+import { SidePanel } from '../../ui/SidePanel';
 
 interface ClientAlertsTabProps {
   clientId: string;
@@ -425,6 +426,9 @@ export const ClientAlertsTab: React.FC<ClientAlertsTabProps> = ({ clientId, clie
         </form>
       </div>
 
+      {/* Table + panneau de détail côte à côte sur PC/tablette */}
+      <div className="flex gap-4 items-start">
+      <div className="min-w-0 flex-1">
       {/* Alerts Table Container with Live Summary */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         {/* Results summary bar with aria-live and pagination indicator */}
@@ -567,16 +571,14 @@ export const ClientAlertsTab: React.FC<ClientAlertsTabProps> = ({ clientId, clie
           </div>
         </div>
       </div>
+      </div>
 
-      {/* Alert Detail Modal */}
+      {/* Panneau de détail : à côté de la liste sur PC/tablette, plein écran sur mobile */}
       {selectedAlert && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
-          <div
-            className="w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]"
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="p-5 border-b border-slate-200 flex items-start justify-between">
+        <SidePanel
+          onClose={() => setSelectedAlert(null)}
+          header={
+            <div className="p-5 flex items-start justify-between">
               <div>
                 <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
                   {selectedAlert.numeroAvis || selectedAlert.idAO || selectedAlert.idAvis}
@@ -588,14 +590,47 @@ export const ClientAlertsTab: React.FC<ClientAlertsTabProps> = ({ clientId, clie
               <button
                 type="button"
                 onClick={() => setSelectedAlert(null)}
-                aria-label="Fermer la boîte de dialogue"
+                aria-label="Fermer le panneau"
                 className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal-600"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-
-            <div className="p-6 overflow-y-auto space-y-4 text-xs">
+          }
+          footer={
+            <div className="flex items-center gap-3 p-4">
+              {(() => {
+                const lienDetailSur = lienSur(selectedAlert.lienDetail);
+                return lienDetailSur ? (
+                  <a
+                    href={lienDetailSur}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-center font-bold text-xs flex items-center justify-center space-x-1.5"
+                  >
+                    <span>Voir l'annonce</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                ) : null;
+              })()}
+              {(() => {
+                const lienDaoAffiche = lienDaoPourAffichage(selectedAlert.lienDAO, getToken());
+                return lienDaoAffiche ? (
+                  <a
+                    href={lienDaoAffiche}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-center font-bold text-xs flex items-center justify-center space-x-1.5"
+                  >
+                    <span>Télécharger DAO</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                ) : null;
+              })()}
+            </div>
+          }
+        >
+            <div className="p-6 space-y-4 text-xs">
               {/* Score summary */}
               <div className="grid grid-cols-3 gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-center">
                 <div>
@@ -656,48 +691,10 @@ export const ClientAlertsTab: React.FC<ClientAlertsTabProps> = ({ clientId, clie
                 </div>
               </div>
 
-              {/* Action Links */}
-              <div className="flex items-center space-x-3 pt-3 border-t border-slate-200">
-                {(() => {
-                  const lienDetailSur = lienSur(selectedAlert.lienDetail);
-                  return lienDetailSur ? (
-                    <a
-                      href={lienDetailSur}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex-1 py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-center font-bold text-xs flex items-center justify-center space-x-1.5"
-                    >
-                      <span>Voir l'annonce</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  ) : null;
-                })()}
-                {(() => {
-                  const lienDaoAffiche = lienDaoPourAffichage(selectedAlert.lienDAO, getToken());
-                  return lienDaoAffiche ? (
-                    <a
-                      href={lienDaoAffiche}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-center font-bold text-xs flex items-center justify-center space-x-1.5"
-                    >
-                      <span>Télécharger DAO</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  ) : null;
-                })()}
-                <button
-                  type="button"
-                  onClick={() => setSelectedAlert(null)}
-                  className="py-2 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs cursor-pointer"
-                >
-                  Fermer
-                </button>
-              </div>
             </div>
-          </div>
-        </div>
+        </SidePanel>
       )}
+      </div>
     </div>
   );
 };

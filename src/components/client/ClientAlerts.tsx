@@ -503,7 +503,9 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
         ))}
       </div>
 
-      {/* Alerts List */}
+      {/* Alerts List + panneau de détail côte à côte sur PC/tablette */}
+      <div className="flex gap-4 items-start">
+      <div className="min-w-0 flex-1 space-y-6">
       {loading ? (
         <div className="space-y-4 animate-pulse">
           {[1, 2, 3, 4].map((i) => (
@@ -700,8 +702,9 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
           </div>
         </div>
       )}
+      </div>
 
-      {/* Detail Modal */}
+      {/* Panneau de détail : à côté de la liste sur PC/tablette, plein écran sur mobile */}
       {selectedAlert && (
         <AlertDetailModal
           alert={selectedAlert}
@@ -713,6 +716,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
           onNavigate={onNavigate}
         />
       )}
+      </div>
     </div>
   );
 };
