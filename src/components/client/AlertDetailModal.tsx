@@ -26,6 +26,7 @@ import { api, getToken } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
+import { SourceBadge } from '../ui/SourceBadge';
 import { SidePanel } from '../ui/SidePanel';
 import { formaterDateDouala, formaterDateHeureDouala } from '../../utils/dates';
 import { formaterScore, scoreEnPourcentage } from '../../utils/score';
@@ -139,7 +140,7 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
       const res = await api.markAlert({ idMatch: alert.idMatch, etat: newState, note });
       if (res.donnees) {
         setState(newState);
-        onUpdate(res.donnees);
+        onUpdate({ ...alert, etat: newState, noteClient: note, lu: true });
         toast.success(`Alerte marquée comme ${newState}`);
       }
     } catch (err: any) {
@@ -178,7 +179,7 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
         setState('IGNORE');
         setNote(finalNote);
         setShowIgnorePanel(false);
-        onUpdate(res.donnees);
+        onUpdate({ ...alert, etat: 'IGNORE', noteClient: finalNote, lu: true });
         toast.success(
           withReason && selectedReason
             ? `Offre ignorée (${selectedReason})`
@@ -197,7 +198,7 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
     try {
       const res = await api.markAlert({ idMatch: alert.idMatch, etat: state, note });
       if (res.donnees) {
-        onUpdate(res.donnees);
+        onUpdate({ ...alert, etat: state, noteClient: note, lu: true });
         toast.success('Note enregistrée');
       }
     } catch (err: any) {
@@ -310,7 +311,8 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
   const header = (
     <div className="flex items-start justify-between p-6">
       <div className="space-y-1.5 pr-6">
-        <div className="flex items-center gap-2 text-[0.8125rem] font-semibold text-slate-600">
+        <div className="flex flex-wrap items-center gap-2 text-[0.8125rem] font-semibold text-slate-600">
+          <SourceBadge source={alert.source} />
           <span className="font-mono text-teal-700 font-bold">{alert.idAO}</span>
           <span aria-hidden="true">·</span>
           <span>Région {alert.region}</span>

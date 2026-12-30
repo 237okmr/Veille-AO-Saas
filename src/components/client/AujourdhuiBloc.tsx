@@ -3,6 +3,7 @@ import { TenderAlert } from '../../types';
 import { Card } from '../ui/Card';
 import { Badge, BadgeTone } from '../ui/Badge';
 import { ScoreBadge } from '../ui/ScoreBadge';
+import { SourceBadge } from '../ui/SourceBadge';
 import { joursRestantsDouala } from '../../utils/dates';
 import {
   Clock,
@@ -174,6 +175,7 @@ export const AujourdhuiBloc: React.FC<AujourdhuiBlocProps> = ({
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[0.8125rem] text-slate-600 w-full border-t border-slate-100">
                         <div className="flex items-center gap-1.5 min-w-0 max-w-[60%]">
+                          <SourceBadge source={alert.source} />
                           <Building className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span className="truncate">{alert.maitreOuvrage}</span>
                         </div>
@@ -253,6 +255,7 @@ export const AujourdhuiBloc: React.FC<AujourdhuiBlocProps> = ({
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[0.8125rem] text-slate-600 w-full border-t border-slate-100">
                         <div className="flex items-center gap-1.5 min-w-0 max-w-[60%]">
+                          <SourceBadge source={alert.source} />
                           <Building className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span className="truncate">{alert.maitreOuvrage}</span>
                         </div>

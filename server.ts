@@ -4,6 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { comparerAlertes, correspondRegion } from './src/utils/alertesTri';
+import { filtrerParOrigine, lireOrigine } from './src/utils/sources';
 
 dotenv.config();
 
@@ -1014,7 +1015,7 @@ async function tryClientAlertsFromSupabase(idClient: string, query: any) {
   const limit = Math.min(200, Math.max(1, Number(p.limit) || 25));
   const offset = Math.max(0, Number(p.offset) || 0);
 
-  let filtrees = lignesBrutes.map(supaAlerteClientVersForme).filter((a: any) => {
+  const retenues = lignesBrutes.map(supaAlerteClientVersForme).filter((a: any) => {
     if (statutFiltre && a.statutPipeline !== statutFiltre) return false;
     if (etatFiltre && a.etat !== etatFiltre) return false;
     if (luFiltre === 'OUI' && !a.lu) return false;
@@ -1039,6 +1040,7 @@ async function tryClientAlertsFromSupabase(idClient: string, query: any) {
     return true;
   });
 
+  const { origines, alertes: filtrees } = filtrerParOrigine(retenues, lireOrigine(p.origine));
   filtrees.sort((a: any, b: any) => comparerAlertes(a, b, sortBy, sortOrder));
 
   const total = filtrees.length;
@@ -1048,7 +1050,7 @@ async function tryClientAlertsFromSupabase(idClient: string, query: any) {
     succes: true,
     code: 200,
     message: 'Liste récupérée.',
-    donnees: { total, limit, offset, count: page.length, alertes: page },
+    donnees: { total, limit, offset, count: page.length, alertes: page, origines },
     timestamp: new Date().toISOString()
   };
 }
@@ -1349,6 +1351,24 @@ app.get('/api/client/alerts', async (req: Request, res: Response) => {
     if (rapide) return res.json(rapide);
   } catch (err) {
     console.warn('[Chantier 2] Echec de la lecture rapide (alertes client), repli sur Apps Script :', err);
+  }
+  // Repli : Apps Script ne connaît pas le filtre « origine ». On lui demande alors ses résultats
+  // en une fois (500 au plus, sa limite), puis on filtre et on pagine ici.
+  const origine = lireOrigine(req.query.origine);
+  if (origine) {
+    const { origine: _o, ...autresFiltres } = req.query;
+    const complete = await forwardToAppsScript(
+      { method: 'GET', headers: req.headers, ip: req.ip, socket: req.socket, query: { ...autresFiltres, limit: '500', offset: '0' } } as any,
+      '/client/alerts'
+    );
+    if (complete.succes && Array.isArray(complete.donnees?.alertes)) {
+      const { origines, alertes } = filtrerParOrigine(complete.donnees.alertes as any[], origine);
+      const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
+      const offset = Math.max(0, Number(req.query.offset) || 0);
+      const page = alertes.slice(offset, offset + limit);
+      complete.donnees = { total: alertes.length, limit, offset, count: page.length, alertes: page, origines };
+    }
+    return res.status(complete.code || 200).json(complete);
   }
   const apiResponse = await forwardToAppsScript(req, '/client/alerts');
   return res.status(apiResponse.code || 200).json(apiResponse);

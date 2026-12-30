@@ -4,6 +4,7 @@ import {
   TenderAlert,
   AlertCounts,
   AlertFilterOptions,
+  CompteursOrigine,
   SavedSearch,
   CAMEROON_REGIONS,
   FILTRE_PROCEDURES
@@ -32,11 +33,19 @@ import {
 } from 'lucide-react';
 import { AlertDetailModal } from './AlertDetailModal';
 import { ScoreBadge } from '../ui/ScoreBadge';
+import { SourceBadge } from '../ui/SourceBadge';
+import { OrigineAvis } from '../../utils/sources';
 import { useToast } from '../../context/ToastContext';
 import { formaterDateDouala } from '../../utils/dates';
 import { formaterScore, SCORE_MAX } from '../../utils/score';
 
 type TriAlertes = NonNullable<AlertFilterOptions['sortBy']>;
+
+const ORIGINES: { valeur: '' | OrigineAvis; label: string; compteur: keyof CompteursOrigine }[] = [
+  { valeur: '', label: 'Toutes', compteur: 'toutes' },
+  { valeur: 'NATIONAL', label: 'Nationales', compteur: 'national' },
+  { valeur: 'INTERNATIONAL', label: 'Internationales', compteur: 'international' }
+];
 
 interface ClientAlertsProps {
   onNavigate?: (view: string) => void;
@@ -58,6 +67,8 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
   const [selectedState, setSelectedState] = useState<string>('');
   const [selectedRegion, setSelectedRegion] = useState<string>('');
   const [selectedProcedure, setSelectedProcedure] = useState<string>('');
+  const [selectedOrigine, setSelectedOrigine] = useState<'' | OrigineAvis>('');
+  const [origines, setOrigines] = useState<CompteursOrigine | null>(null);
   const [scoreMin, setScoreMin] = useState<number>(0);
   const [onlyUnread, setOnlyUnread] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<TriAlertes>('date');
@@ -79,6 +90,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
       if (selectedState) filters.etat = selectedState;
       if (selectedRegion) filters.region = selectedRegion;
       if (selectedProcedure) filters.procedure = selectedProcedure;
+      if (selectedOrigine) filters.origine = selectedOrigine;
       if (scoreMin > 0) filters.scoreMin = scoreMin;
       if (onlyUnread) filters.lu = 'NON';
 
@@ -90,6 +102,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
       if (alertsRes.donnees) {
         setAlerts(Array.isArray(alertsRes.donnees.alertes) ? alertsRes.donnees.alertes : []);
         setTotal(alertsRes.donnees.total || 0);
+        setOrigines(alertsRes.donnees.origines || null);
       }
       if (countsRes.donnees) {
         setCounts(countsRes.donnees);
@@ -99,7 +112,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
     } finally {
       setLoading(false);
     }
-  }, [page, limit, sortBy, sortOrder, search, selectedState, selectedRegion, selectedProcedure, scoreMin, onlyUnread, showExpired, toast]);
+  }, [page, limit, sortBy, sortOrder, search, selectedState, selectedRegion, selectedProcedure, selectedOrigine, scoreMin, onlyUnread, showExpired, toast]);
 
   useEffect(() => {
     loadAlerts();
@@ -117,6 +130,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
     setSelectedState(f.etat || '');
     setSelectedRegion(f.region || '');
     setSelectedProcedure(f.procedure || '');
+    setSelectedOrigine('');
     setScoreMin(Number(f.scoreMin) || 0);
     setOnlyUnread(f.lu === 'NON');
     setShowExpired(f.expire === 'OUI');
@@ -151,6 +165,9 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
       if (res.donnees) {
         setSavedSearches((prev) => [res.donnees as SavedSearch, ...prev]);
         toast.success('Recherche sauvegardée', nom.trim());
+        if (selectedOrigine) {
+          toast.warning('Filtre de source non gardé', 'Les autres critères sont enregistrés. Choisissez à nouveau la source après avoir rappelé cette recherche.');
+        }
       }
     } catch (err: any) {
       toast.error('Erreur', err.message);
@@ -172,6 +189,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
     setSelectedState('');
     setSelectedRegion('');
     setSelectedProcedure('');
+    setSelectedOrigine('');
     setScoreMin(0);
     setOnlyUnread(false);
     setSortBy('date');
@@ -182,9 +200,9 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
   const handleFastStateChange = async (alert: TenderAlert, newState: TenderAlert['etat'], e: React.MouseEvent) => {
     e.stopPropagation();
     try {
-      const res = await api.markAlert({ idMatch: alert.idMatch, etat: newState });
+      const res = await api.markAlert({ idMatch: alert.idMatch, etat: newState, note: alert.noteClient });
       if (res.donnees) {
-        setAlerts((prev) => prev.map((a) => (a.idMatch === alert.idMatch ? res.donnees : a)));
+        setAlerts((prev) => prev.map((a) => (a.idMatch === alert.idMatch ? { ...a, etat: newState, lu: true } : a)));
         toast.success(`Alerte mise à jour (${newState})`);
         const c = await api.getAlertCounts();
         if (c.donnees) setCounts(c.donnees);
@@ -219,6 +237,9 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
         link.click();
         document.body.removeChild(link);
         toast.success('Export CSV généré avec succès', `${res.donnees.count} avis exportés`);
+        if (selectedOrigine) {
+          toast.warning('Export : toutes les sources', 'Le filtre de source ne s’applique pas encore au fichier CSV. Les autres filtres sont respectés.');
+        }
       }
     } catch (err: any) {
       toast.error("Erreur lors de l'export", err.message);
@@ -252,7 +273,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
             Mes Alertes Appels d'Offres
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Avis de marchés publics camerounais filtrés et scorés pour votre entreprise
+            Marchés publics camerounais et avis internationaux, scorés pour votre entreprise
           </p>
         </div>
 
@@ -360,6 +381,39 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
 
       {/* Filter Toolbar */}
       <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-3">
+        {/* Origine de la source : nationale ou internationale */}
+        <div className="flex flex-wrap items-center gap-2 text-xs" role="group" aria-label="Filtrer par source">
+          <span className="text-slate-500 mr-1">Sources :</span>
+          {ORIGINES.map((o) => {
+            const actif = selectedOrigine === o.valeur;
+            return (
+              <button
+                key={o.label}
+                type="button"
+                aria-pressed={actif}
+                onClick={() => {
+                  setSelectedOrigine(o.valeur);
+                  setPage(1);
+                }}
+                className={`flex items-center gap-1.5 py-1.5 px-3 rounded-lg font-medium border transition-colors cursor-pointer ${
+                  actif
+                    ? 'bg-teal-700 text-white border-teal-700 font-semibold'
+                    : 'text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                {o.valeur && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${actif ? 'bg-white' : o.valeur === 'NATIONAL' ? 'bg-teal-600' : 'bg-sky-500'}`}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{o.label}</span>
+                {origines && <span className="text-[11px] opacity-80 tabular-nums">({origines[o.compteur]})</span>}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {/* Search */}
           <div className="relative">
@@ -478,7 +532,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
               <span>Non lues uniquement</span>
             </label>
 
-            {(search || selectedState || selectedRegion || selectedProcedure || scoreMin > 0 || onlyUnread) && (
+            {(search || selectedState || selectedRegion || selectedProcedure || selectedOrigine || scoreMin > 0 || onlyUnread) && (
               <button
                 onClick={handleResetFilters}
                 className="flex items-center gap-1 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
@@ -555,6 +609,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div className="space-y-1 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <SourceBadge source={alert.source} />
                     <span className="font-mono font-bold text-teal-700 dark:text-teal-400">
                       {alert.idAO}
                     </span>

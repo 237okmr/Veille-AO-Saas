@@ -5,6 +5,7 @@
 
 import assert from 'node:assert';
 import { comparerAlertes, correspondRegion } from './alertesTri';
+import { filtrerParOrigine, libelleSource, lireOrigine, origineSource } from './sources';
 import { formaterScore, niveauScore, scoreEnPourcentage } from './score';
 
 const al = (id: string, score: number, dateMatch: string, dateLimite: string) => ({ id, score, dateMatch, dateLimite });
@@ -45,4 +46,23 @@ assert.strictEqual(niveauScore(3.8), 'moyen');
 assert.strictEqual(niveauScore(2.9), 'faible');
 assert.strictEqual(scoreEnPourcentage(4.2), 84);
 
-console.log('alertesTri.ts et score.ts : tous les tests passent');
+// Sources : noms réellement présents dans TOUS_AO au 30/12/2026
+for (const s of ['ARMP Cameroun', 'COLEPS']) assert.strictEqual(origineSource(s), 'NATIONAL', s);
+for (const s of ['AFD', 'BAD', 'BEAC', 'Banque Africaine de Développement', 'DevelopmentAid', 'OAPI', 'ONU', 'TED (UE)']) {
+  assert.strictEqual(origineSource(s), 'INTERNATIONAL', s);
+}
+assert.strictEqual(origineSource(''), null);
+assert.strictEqual(libelleSource('ARMP Cameroun'), 'ARMP');
+assert.strictEqual(libelleSource('TED (UE)'), 'Union européenne');
+assert.strictEqual(libelleSource('Banque Africaine de Développement'), 'BAD');
+assert.strictEqual(libelleSource('OAPI'), 'OAPI');
+assert.strictEqual(lireOrigine('international'), 'INTERNATIONAL');
+assert.strictEqual(lireOrigine('TOUS'), null);
+const parSource = [{ source: 'ARMP Cameroun' }, { source: 'BAD' }, { source: '' }];
+assert.deepStrictEqual(filtrerParOrigine(parSource, 'INTERNATIONAL'), {
+  origines: { toutes: 3, national: 1, international: 1 },
+  alertes: [{ source: 'BAD' }]
+});
+assert.strictEqual(filtrerParOrigine(parSource, null).alertes.length, 3);
+
+console.log('alertesTri.ts, sources.ts et score.ts : tous les tests passent');

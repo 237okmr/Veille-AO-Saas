@@ -1,3 +1,5 @@
+import type { OrigineAvis } from '../utils/sources';
+
 export interface RadarBlipItem {
   idAO: string;
   titreAO: string;
@@ -229,6 +231,7 @@ export interface TenderAlert {
   noteClient?: string;
   lienDAO?: string;
   lienDetail?: string;
+  source?: string; // nom de la plateforme, tel que stocké dans TOUS_AO
   secteur?: string;
   decision?: 'GO' | 'NOGO' | 'EN_ATTENTE';
   decisionJustification?: string;
@@ -488,6 +491,13 @@ export interface ReglagesData {
   };
 }
 
+/** Nombre d'alertes par origine, pour les autres filtres en cours (absent en repli Apps Script). */
+export interface CompteursOrigine {
+  toutes: number;
+  national: number;
+  international: number;
+}
+
 export interface AlertFilterOptions {
   statut?: string;
   etat?: string;
@@ -495,6 +505,7 @@ export interface AlertFilterOptions {
   expire?: 'OUI' | 'NON' | 'TOUS';
   region?: string;
   procedure?: string;
+  origine?: OrigineAvis;
   scoreMin?: number;
   search?: string;
   dateFrom?: string;

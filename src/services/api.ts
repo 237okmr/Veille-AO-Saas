@@ -10,6 +10,7 @@ import {
   TenderAlert,
   AlertNote,
   SourceFraicheur,
+  CompteursOrigine,
   SavedSearch,
   AlertCounts,
   ClientDashboardStats,
@@ -286,6 +287,7 @@ export const api = {
     if (filters.expire) query.set('expire', filters.expire);
     if (filters.region) query.set('region', filters.region);
     if (filters.procedure) query.set('procedure', filters.procedure);
+    if (filters.origine) query.set('origine', filters.origine);
     if (filters.scoreMin) query.set('scoreMin', String(filters.scoreMin));
     if (filters.search) query.set('search', filters.search);
     if (filters.dateFrom) query.set('dateFrom', filters.dateFrom);
@@ -296,7 +298,7 @@ export const api = {
     if (filters.offset) query.set('offset', String(filters.offset));
 
     const qs = query.toString();
-    return request<{ total: number; limit: number; offset: number; count: number; alertes: TenderAlert[] }>(
+    return request<{ total: number; limit: number; offset: number; count: number; alertes: TenderAlert[]; origines?: CompteursOrigine }>(
       `/client/alerts${qs ? `?${qs}` : ''}`
     );
   },
@@ -323,7 +325,7 @@ export const api = {
     }),
 
   markAlert: (payload: { idMatch: string; etat: TenderAlert['etat']; note?: string }) =>
-    request<TenderAlert>('/client/alerts/mark', {
+    request<{ idMatch: string; etat: TenderAlert['etat']; note: string }>('/client/alerts/mark', {
       method: 'POST',
       body: JSON.stringify(payload)
     }),

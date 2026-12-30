@@ -28,6 +28,7 @@ import { PageHeader } from '../ui/PageHeader';
 import { KpiCard } from '../ui/KpiCard';
 import { Button } from '../ui/Button';
 import { ScoreBadge } from '../ui/ScoreBadge';
+import { SourceBadge } from '../ui/SourceBadge';
 import { AlertDetailModal } from './AlertDetailModal';
 import { AujourdhuiBloc } from './AujourdhuiBloc';
 import { parserDateLimite, joursRestantsDouala, formaterDateDouala } from '../../utils/dates';
@@ -454,7 +455,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) 
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-1 flex-1">
-                        <div className="flex items-center gap-2 text-[0.8125rem] text-slate-600">
+                        <div className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-slate-600">
+                          <SourceBadge source={alert.source} />
                           <span className="font-mono font-bold text-teal">{alert.idAO}</span>
                           <span aria-hidden="true">·</span>
                           <span>Région {alert.region}</span>

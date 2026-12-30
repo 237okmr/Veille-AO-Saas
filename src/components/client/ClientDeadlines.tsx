@@ -13,6 +13,7 @@ import {
 import { AlertDetailModal } from './AlertDetailModal';
 import { useToast } from '../../context/ToastContext';
 import { parserDateLimite, joursRestantsDouala } from '../../utils/dates';
+import { SourceBadge } from '../ui/SourceBadge';
 import { formaterScore } from '../../utils/score';
 
 interface DayGroup {
@@ -214,7 +215,8 @@ export const ClientDeadlines: React.FC<ClientDeadlinesProps> = ({ onNavigate }) 
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="space-y-1">
-                        <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                          <SourceBadge source={alert.source} />
                           <span className="font-mono font-bold">{alert.idAO}</span>
                           <span aria-hidden="true">·</span>
                           <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{alert.region}</span>
