@@ -234,6 +234,9 @@ function executerPipelineCollecteMultiSources(metriques) {
   appelerCollecteurSecurise("executerCollecteARMP", "ARMP", metriques);
   Utilities.sleep(1500);
 
+  // Union européenne (UE_TED.gs) : environ 5 s, sans IA ; se reporte seule si la nuit a trop duré
+  appelerCollecteurSecurise("uetedCollecteQuotidienne", "Union européenne (TED)", metriques);
+
   // Optionnels : ignorés proprement s'ils n'existent pas
   appelerCollecteurSecurise("executerCollecteWorldBank", "Banque Mondiale", metriques);
   Utilities.sleep(1500);
