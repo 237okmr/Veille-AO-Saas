@@ -6,7 +6,7 @@ import {
   AlertFilterOptions,
   SavedSearch,
   CAMEROON_REGIONS,
-  CAMEROON_PROCEDURES
+  FILTRE_PROCEDURES
 } from '../../types';
 import {
   Search,
@@ -34,6 +34,9 @@ import { AlertDetailModal } from './AlertDetailModal';
 import { ScoreBadge } from '../ui/ScoreBadge';
 import { useToast } from '../../context/ToastContext';
 import { formaterDateDouala } from '../../utils/dates';
+import { formaterScore, SCORE_MAX } from '../../utils/score';
+
+type TriAlertes = NonNullable<AlertFilterOptions['sortBy']>;
 
 interface ClientAlertsProps {
   onNavigate?: (view: string) => void;
@@ -57,7 +60,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
   const [selectedProcedure, setSelectedProcedure] = useState<string>('');
   const [scoreMin, setScoreMin] = useState<number>(0);
   const [onlyUnread, setOnlyUnread] = useState<boolean>(false);
-  const [sortBy, setSortBy] = useState<string>('datePublication');
+  const [sortBy, setSortBy] = useState<TriAlertes>('date');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
   const limit = 10;
@@ -77,7 +80,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
       if (selectedRegion) filters.region = selectedRegion;
       if (selectedProcedure) filters.procedure = selectedProcedure;
       if (scoreMin > 0) filters.scoreMin = scoreMin;
-      if (onlyUnread) filters.lu = 'false';
+      if (onlyUnread) filters.lu = 'NON';
 
       const [alertsRes, countsRes] = await Promise.all([
         api.getAlerts(filters),
@@ -115,7 +118,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
     setSelectedRegion(f.region || '');
     setSelectedProcedure(f.procedure || '');
     setScoreMin(Number(f.scoreMin) || 0);
-    setOnlyUnread(f.lu === 'false');
+    setOnlyUnread(f.lu === 'NON');
     setShowExpired(f.expire === 'OUI');
     if (f.sortBy) setSortBy(f.sortBy);
     if (f.sortOrder) setSortOrder(f.sortOrder);
@@ -133,7 +136,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
     if (selectedRegion) filtres.region = selectedRegion;
     if (selectedProcedure) filtres.procedure = selectedProcedure;
     if (scoreMin > 0) filtres.scoreMin = scoreMin;
-    if (onlyUnread) filtres.lu = 'false';
+    if (onlyUnread) filtres.lu = 'NON';
     if (showExpired) filtres.expire = 'OUI';
     if (sortBy) filtres.sortBy = sortBy;
     if (sortOrder) filtres.sortOrder = sortOrder;
@@ -171,7 +174,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
     setSelectedProcedure('');
     setScoreMin(0);
     setOnlyUnread(false);
-    setSortBy('datePublication');
+    setSortBy('date');
     setSortOrder('desc');
     setPage(1);
   };
@@ -199,7 +202,11 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
         etat: selectedState || undefined,
         region: selectedRegion || undefined,
         procedure: selectedProcedure || undefined,
-        scoreMin: scoreMin > 0 ? scoreMin : undefined
+        scoreMin: scoreMin > 0 ? scoreMin : undefined,
+        lu: onlyUnread ? 'NON' : undefined,
+        expire: showExpired ? 'OUI' : 'NON',
+        sortBy,
+        sortOrder
       });
 
       if (res.donnees?.contenu) {
@@ -381,7 +388,9 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
               }}
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600/30 focus:border-teal-600 transition-colors"
             >
-              <option value="">Toutes les régions (10)</option>
+              <option value="">Toutes les régions</option>
+              <option value="SERVICES CENTRAUX">Services centraux (ministères)</option>
+              <option value="NATIONALE">Portée nationale</option>
               {CAMEROON_REGIONS.map((r) => (
                 <option key={r} value={r}>
                   {r}
@@ -401,9 +410,9 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600/30 focus:border-teal-600 transition-colors"
             >
               <option value="">Toutes les procédures</option>
-              {CAMEROON_PROCEDURES.map((p) => (
+              {FILTRE_PROCEDURES.map((p) => (
                 <option key={p.code} value={p.code}>
-                  {p.code} - {p.label}
+                  {p.label}
                 </option>
               ))}
             </select>
@@ -415,15 +424,15 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
               value={`${sortBy}-${sortOrder}`}
               onChange={(e) => {
                 const [sb, so] = e.target.value.split('-');
-                setSortBy(sb);
+                setSortBy(sb as TriAlertes);
                 setSortOrder(so as 'asc' | 'desc');
                 setPage(1);
               }}
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600/30 focus:border-teal-600 transition-colors"
             >
-              <option value="datePublication-desc">Plus récents d'abord</option>
-              <option value="scoreMatch-desc">Score de pertinence le plus élevé</option>
-              <option value="dateLimite-asc">Date limite la plus proche</option>
+              <option value="date-desc">Plus récents d'abord</option>
+              <option value="score-desc">Score de pertinence le plus élevé</option>
+              <option value="deadline-asc">Date limite la plus proche</option>
             </select>
           </div>
         </div>
@@ -440,8 +449,9 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
             <input
               type="range"
               min="0"
-              max="95"
-              step="5"
+              max={SCORE_MAX}
+              step="0.5"
+              aria-label="Score minimum sur 5"
               value={scoreMin}
               onChange={(e) => {
                 setScoreMin(Number(e.target.value));
@@ -450,7 +460,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
               className="w-28 accent-teal-600"
             />
             <span className="font-mono font-bold text-teal-700 tabular-nums">
-              {scoreMin}%
+              {scoreMin > 0 ? formaterScore(scoreMin) : 'Tous'}
             </span>
           </div>
 
@@ -554,7 +564,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
                       <span>{alert.region}</span>
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span title={CAMEROON_PROCEDURES.find((p) => p.code === alert.procedure)?.label || undefined}>
+                    <span title={FILTRE_PROCEDURES.find((p) => (alert.procedure || '').toUpperCase().includes(p.code))?.label}>
                       Procédure {alert.procedure}
                     </span>
                     {!alert.lu && (

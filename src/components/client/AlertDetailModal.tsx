@@ -28,6 +28,7 @@ import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { SidePanel } from '../ui/SidePanel';
 import { formaterDateDouala, formaterDateHeureDouala } from '../../utils/dates';
+import { formaterScore, scoreEnPourcentage } from '../../utils/score';
 import { lienSur, lienDaoPourAffichage } from '../../utils/liensSurs';
 
 interface AlertDetailModalProps {
@@ -530,10 +531,10 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
                   <Sparkles className="w-4 h-4 text-teal-600" />
                   <span>Score de Pertinence</span>
                 </div>
-                <span className="font-bold font-mono text-base text-teal-800">{alert.score}%</span>
+                <span className="font-bold font-mono text-base text-teal-800">{formaterScore(alert.score)}</span>
               </div>
               <div className="w-full bg-teal-200 h-1.5 rounded-full overflow-hidden">
-                <div className="bg-teal-600 h-full rounded-full" style={{ width: `${alert.score}%` }} />
+                <div className="bg-teal-600 h-full rounded-full" style={{ width: `${scoreEnPourcentage(alert.score)}%` }} />
               </div>
             </div>
           </div>

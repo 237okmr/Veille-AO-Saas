@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { comparerAlertes, correspondRegion } from './src/utils/alertesTri';
 
 dotenv.config();
 
@@ -991,7 +992,8 @@ function supaAlerteClientVersForme(al: any) {
   };
 }
 
-// Reproduit fidèlement saasAlertsList (SaaS_11_Alerts.gs) sur la copie Supabase, pour un client.
+// Reprend saasAlertsList (SaaS_11_Alerts.gs) sur la copie Supabase, pour un client, avec deux
+// corrections absentes du repli Apps Script : tri par date limite et régions comparées en entier.
 async function tryClientAlertsFromSupabase(idClient: string, query: any) {
   const lignesBrutes = await supabaseSelect('alertes_client', `id_client=eq.${encodeURIComponent(idClient)}`);
   if (!lignesBrutes) return null;
@@ -1017,7 +1019,7 @@ async function tryClientAlertsFromSupabase(idClient: string, query: any) {
     if (etatFiltre && a.etat !== etatFiltre) return false;
     if (luFiltre === 'OUI' && !a.lu) return false;
     if (luFiltre === 'NON' && a.lu) return false;
-    if (regionFiltre && a.region.toUpperCase().indexOf(regionFiltre) === -1) return false;
+    if (!correspondRegion(a.region, regionFiltre)) return false;
     if (procedureFiltre && a.procedure.toUpperCase().indexOf(procedureFiltre) === -1) return false;
     if (scoreMin !== null && a.score < scoreMin) return false;
     if (recherche) {
@@ -1037,12 +1039,7 @@ async function tryClientAlertsFromSupabase(idClient: string, query: any) {
     return true;
   });
 
-  filtrees.sort((a: any, b: any) => {
-    let va: number, vb: number;
-    if (sortBy === 'score') { va = a.score; vb = b.score; }
-    else { va = new Date(a.dateMatch).getTime() || 0; vb = new Date(b.dateMatch).getTime() || 0; }
-    return sortOrder === 'asc' ? va - vb : vb - va;
-  });
+  filtrees.sort((a: any, b: any) => comparerAlertes(a, b, sortBy, sortOrder));
 
   const total = filtrees.length;
   const page = filtrees.slice(offset, offset + limit);

@@ -31,6 +31,7 @@ import { ScoreBadge } from '../ui/ScoreBadge';
 import { AlertDetailModal } from './AlertDetailModal';
 import { AujourdhuiBloc } from './AujourdhuiBloc';
 import { parserDateLimite, joursRestantsDouala, formaterDateDouala } from '../../utils/dates';
+import { formaterScore } from '../../utils/score';
 
 /**
  * Constante regroupant tous les textes fixes de la page
@@ -67,7 +68,7 @@ const TEXTES = {
   regionSousTitre: "Nombre d'avis ciblés et montants cumulés par région du Cameroun",
   regionAvisCount: (n: number) => `${n} avis`,
   procedureTitre: 'Types de procédures',
-  procedureSousTitre: 'AON, AOO, AOI, Demandes de Cotation',
+  procedureSousTitre: "Appels d'offres, cotations, manifestations d'intérêt, attributions",
   procedureCount: (count: number, pct: number) => `${count} marchés (${pct}%)`,
   iaRecentesTitre: 'Meilleures correspondances récentes',
   iaRecentesSousTitre: 'Avis prioritaires à score élevé nécessitant votre attention',
@@ -111,8 +112,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) 
         api.getStatsByProcedure(90),
         api.getStatsTimeline(30),
         api.getTopMO(90, 5),
-        api.getAlerts({ limit: 4, sortBy: 'scoreMatch', sortOrder: 'desc' }),
-        api.getAlerts({ expire: 'NON', sortBy: 'deadline', sortOrder: 'asc', limit: 50 })
+        api.getAlerts({ limit: 4, expire: 'NON', sortBy: 'score', sortOrder: 'desc' }),
+        api.getAlerts({ expire: 'NON', sortBy: 'deadline', sortOrder: 'asc', limit: 200 })
       ]);
 
       if (sRes.donnees) setStats(sRes.donnees);
@@ -270,7 +271,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) 
           {/* Score Moyen */}
           <KpiCard
             label={TEXTES.kpiScoreMoyen}
-            valeur={`${stats?.scoreMoyen ?? 0}%`}
+            valeur={stats?.scoreMoyen ? formaterScore(stats.scoreMoyen) : '—'}
             sousTexte={TEXTES.kpiScoreMoyenSousTexte}
             tonSousTexte="ok"
             icone={Sparkles}

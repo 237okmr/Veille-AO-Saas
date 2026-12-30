@@ -12,7 +12,8 @@
     "lint": "tsc --noEmit",
     "test:csv": "tsx src/utils/exportCsv.selftest.ts",
     "test:dates": "tsx src/utils/dates.selftest.ts",
-    "test:liens": "tsx src/utils/liensSurs.selftest.ts"
+    "test:liens": "tsx src/utils/liensSurs.selftest.ts",
+    "test:alertes": "tsx src/utils/alertesTri.selftest.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

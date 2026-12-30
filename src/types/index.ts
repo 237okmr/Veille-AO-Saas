@@ -491,7 +491,7 @@ export interface ReglagesData {
 export interface AlertFilterOptions {
   statut?: string;
   etat?: string;
-  lu?: string;
+  lu?: 'OUI' | 'NON';
   expire?: 'OUI' | 'NON' | 'TOUS';
   region?: string;
   procedure?: string;
@@ -499,7 +499,7 @@ export interface AlertFilterOptions {
   search?: string;
   dateFrom?: string;
   dateTo?: string;
-  sortBy?: 'date' | 'score' | 'deadline' | string;
+  sortBy?: 'date' | 'score' | 'deadline';
   sortOrder?: 'asc' | 'desc';
   limit?: number;
   offset?: number;
@@ -546,6 +546,16 @@ export const CAMEROON_REGIONS = [
   'Extrême-Nord',
   'Est',
   'Sud'
+] as const;
+
+// Filtre de « Mes alertes » : codes réellement présents dans TOUS_AO. Le filtre cherche le code
+// à l'intérieur de la procédure : « AO » couvre AONO, AONR et AOIO ; « ATTR » couvre DEC-ATTR.
+export const FILTRE_PROCEDURES = [
+  { code: 'AO', label: "Appels d'offres" },
+  { code: 'DC', label: 'Demandes de cotation' },
+  { code: 'AMI', label: "Manifestations d'intérêt (AMI)" },
+  { code: 'ATTR', label: 'Attributions et résultats' },
+  { code: 'COMM', label: 'Communiqués' }
 ] as const;
 
 export const CAMEROON_PROCEDURES = [

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Sparkles } from 'lucide-react';
-import { niveauScore, LABEL_NIVEAU_SCORE } from '../../utils/score';
+import { niveauScore, formaterScore, LABEL_NIVEAU_SCORE } from '../../utils/score';
 
 interface ScoreBadgeProps {
   score?: number;
@@ -14,7 +14,7 @@ const STYLES_PAR_NIVEAU: Record<string, string> = {
 };
 
 /**
- * Badge de score de pertinence : affiche le pourcentage ET un niveau en mots
+ * Badge de score de pertinence : affiche la note sur 5 ET un niveau en mots
  * (Fort / Moyen / Faible) pour être compris sans réfléchir au chiffre.
  */
 export const ScoreBadge: React.FC<ScoreBadgeProps> = ({ score = 0, className = '' }) => {
@@ -26,7 +26,7 @@ export const ScoreBadge: React.FC<ScoreBadgeProps> = ({ score = 0, className = '
       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold font-mono border whitespace-nowrap ${STYLES_PAR_NIVEAU[niveau]} ${className}`}
     >
       <Sparkles className="w-3.5 h-3.5" />
-      <span>{score}% · {LABEL_NIVEAU_SCORE[niveau]}</span>
+      <span>{formaterScore(score)} · {LABEL_NIVEAU_SCORE[niveau]}</span>
     </span>
   );
 };
