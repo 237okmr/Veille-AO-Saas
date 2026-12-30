@@ -1,8 +1,18 @@
 // >>> FICHIER : IA_Gemini.gs <<< (à coller dans l'onglet du même nom)
 /**
  * ============================================================================
- * MODULE CENTRAL IA — MULTI-FOURNISSEURS (V1.12 — LOT S3)
+ * MODULE CENTRAL IA — MULTI-FOURNISSEURS (V1.13 — LOT NUIT1)
  * ============================================================================
+ * NOUVEAUTÉ V1.13 (LOT NUIT1) : UNE DEMANDE IA NE PEUT PLUS BLOQUER LA NUIT
+ * ---------------------------------------------------------------------------
+ *   • Chaque demande (Gemini ou DeepSeek) est abandonnée au bout de 60 s, ou plus tôt
+ *     si la fin du temps permis approche. Sans cela, Google attend jusqu'à 6 minutes.
+ *   • Plus aucune demande n'est en cours 300 s après le début de l'exécution (210 s
+ *     pour l'enrichissement des avis) : le traitement garde le temps d'enregistrer
+ *     et de finir normalement. Le matching laisse le reste à la routine du matin.
+ *   • Nombre maximal de tentatives et plafond journalier inchangés.
+ *   • Test sans appel IA ni écriture : iagTesterDelaiAppel().
+ *
  * NOUVEAUTÉ V1.12 (LOT S3) : PLAFOND JOURNALIER D'APPELS IA
  * ---------------------------------------------------------------------------
  *   • Au-delà de 300 appels IA par jour (réglable par la propriété du script
@@ -59,6 +69,47 @@ const IAG_PLAFOND_DEFAUT = 300;
 const IAG_PLAFOND_MIN = 50;
 const IAG_PLAFOND_MAX = 5000;
 const IAG_MAX_TENTATIVES_GEMINI = 4;
+
+// LOT NUIT1 : délais. Cette ligne est évaluée au début de chaque exécution du script.
+const IAG_DEBUT_EXECUTION_MS = new Date().getTime();
+const IAG_DELAI_APPEL_S = 60;                 // durée maximale d'une demande
+const IAG_DELAI_MIN_S = 10;                   // en dessous, la demande n'est pas lancée
+const IAG_FIN_APPELS_MS = 300000;             // plus aucune demande après 5 min (limite Google : 6 min)
+const IAG_FIN_ENRICHISSEMENT_MS = 210000;     // laisse du temps à la déduplication et au matching
+
+/** Temps écoulé : depuis le début de l'exécution, ou depuis metriques.debut s'il est plus ancien (rattrapage du matin). */
+function iagTempsEcouleMs(metriques) {
+  const maintenant = new Date().getTime();
+  let ecoule = maintenant - IAG_DEBUT_EXECUTION_MS;
+  if (metriques && metriques.debut) {
+    const debut = new Date(metriques.debut).getTime();
+    if (!isNaN(debut)) ecoule = Math.max(ecoule, maintenant - debut);
+  }
+  return ecoule;
+}
+
+/** Durée (s) accordée à la prochaine demande ; 0 = il ne reste plus assez de temps. */
+function iagDelaiAppel(ecouleMs, finMs) {
+  const reste = Math.floor(((finMs || IAG_FIN_APPELS_MS) - ecouleMs) / 1000);
+  return reste < IAG_DELAI_MIN_S ? 0 : Math.min(IAG_DELAI_APPEL_S, reste);
+}
+
+/** Test sans appel IA ni écriture : calcul des délais, puis prise en compte du délai par Google. */
+function iagTesterDelaiAppel() {
+  Logger.log("=== TEST DU DÉLAI DES DEMANDES IA (aucun appel IA, aucune écriture) ===");
+  [[0, 60], [240000, 60], [270000, 30], [290000, 10], [291000, 0], [400000, 0]].forEach(function (c) {
+    const d = iagDelaiAppel(c[0]);
+    Logger.log((d === c[1] ? "✓ " : "✗ ") + (c[0] / 1000) + " s écoulées -> délai " + d + " s (attendu " + c[1] + ")");
+  });
+  [60, 1].forEach(function (delai) {
+    const t0 = new Date().getTime();
+    let issue;
+    try {
+      issue = "réponse HTTP " + UrlFetchApp.fetch("https://www.armp.cm/", { muteHttpExceptions: true, timeoutSeconds: delai }).getResponseCode();
+    } catch (e) { issue = "abandon : " + e.message; }
+    Logger.log("Page ARMP, délai " + delai + " s : " + issue + " en " + (new Date().getTime() - t0) + " ms");
+  });
+}
 
 // ---------------------------------------------------------------------------
 // COMPTEUR DE QUOTA
@@ -407,7 +458,7 @@ function iagNettoyerTexteLibre(texte) {
 // APPEL GEMINI (bas niveau)
 // ---------------------------------------------------------------------------
 
-function iagTenterGemini(cle, modele, payload, baseUrl) {
+function iagTenterGemini(cle, modele, payload, baseUrl, delaiS) {
   const url = baseUrl + modele + ":generateContent";
   let code = 0, texte = "", corps = "";
   try {
@@ -416,7 +467,8 @@ function iagTenterGemini(cle, modele, payload, baseUrl) {
       contentType: "application/json",
       headers: { "x-goog-api-key": cle },
       payload: JSON.stringify(payload),
-      muteHttpExceptions: true
+      muteHttpExceptions: true,
+      timeoutSeconds: delaiS || IAG_DELAI_APPEL_S
     });
     code = res.getResponseCode();
     corps = res.getContentText();
@@ -459,7 +511,8 @@ function iagTenterDeepSeek(cle, prompt, options) {
       contentType: "application/json",
       headers: { "Authorization": "Bearer " + cle },
       payload: JSON.stringify(payload),
-      muteHttpExceptions: true
+      muteHttpExceptions: true,
+      timeoutSeconds: opts.delaiS || IAG_DELAI_APPEL_S
     });
     const code = res.getResponseCode();
     const corps = res.getContentText();
@@ -521,8 +574,12 @@ function iagRouterAppel(prompt, mode, options, metriques) {
         const cle = clesGemini[k];
         const payload = iagConstruirePayloadGemini(prompt, mode, opts);
 
-        const r = iagTenterGemini(cle, modele, payload, IAG_URL_BASE);
+        const delaiS = iagDelaiAppel(iagTempsEcouleMs(metriques), opts.finAppelsMs);
+        if (!delaiS) return iagSignalerTempsEcoule();
+
+        const r = iagTenterGemini(cle, modele, payload, IAG_URL_BASE, delaiS);
         iagIncrementerQuota("gemini", r.succes && !!r.texte);
+        if (r.code === 0) Logger.log("[IAG Router] Demande abandonnée (délai " + delaiS + " s, " + modele + ") : " + r.erreur);
 
         if (r.succes && r.texte) {
           if (metriques) metriques.appelsGemini = (metriques.appelsGemini || 0) + 1;
@@ -542,7 +599,11 @@ function iagRouterAppel(prompt, mode, options, metriques) {
   if (deepseekActif) {
     for (let k = 0; k < clesDeepSeek.length; k++) {
       const cle = clesDeepSeek[k];
+      const delaiS = iagDelaiAppel(iagTempsEcouleMs(metriques), opts.finAppelsMs);
+      if (!delaiS) return iagSignalerTempsEcoule();
+
       const r = iagTenterDeepSeek(cle, prompt, {
+        delaiS: delaiS,
         modeJson: mode === "json",
         maxTokens: opts.maxTokens || 4096,
         temperature: opts.temperature
@@ -557,6 +618,12 @@ function iagRouterAppel(prompt, mode, options, metriques) {
     }
   }
 
+  return null;
+}
+
+/** Même résultat (null) que lorsque l'IA est indisponible : les appelants savent déjà le gérer. */
+function iagSignalerTempsEcoule() {
+  Logger.log("[IAG Router] Plus assez de temps pour une nouvelle demande : arrêt propre.");
   return null;
 }
 
@@ -642,7 +709,7 @@ function iagJobA_EnrichirAvis(avisBruts, apiKey, metriques) {
       "  et d'établissements publics (FEICOM, CAA, APN, HISWACA...).\n\n" +
       "AVIS À TRAITER :\n" + avisTexte;
 
-    const resultat = iagAppelerGemini(prompt, apiKey, metriques, { maxTokens: 8192 });
+    const resultat = iagAppelerGemini(prompt, apiKey, metriques, { maxTokens: 8192, finAppelsMs: IAG_FIN_ENRICHISSEMENT_MS });
 
     if (resultat && Array.isArray(resultat.avis)) {
       resultat.avis.forEach(function (a) {
