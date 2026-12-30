@@ -4,7 +4,8 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { comparerAlertes, correspondRegion } from './src/utils/alertesTri';
-import { filtrerParOrigine, lireOrigine } from './src/utils/sources';
+import { lireOrigine } from './src/utils/sources';
+import { estAttribution, lireType, separerAlertes } from './src/utils/attributions';
 
 dotenv.config();
 
@@ -1015,7 +1016,13 @@ async function tryClientAlertsFromSupabase(idClient: string, query: any) {
   const limit = Math.min(200, Math.max(1, Number(p.limit) || 25));
   const offset = Math.max(0, Number(p.offset) || 0);
 
-  const retenues = lignesBrutes.map(supaAlerteClientVersForme).filter((a: any) => {
+  const type = lireType(p.type);
+  // Avec le filtre type, l'expiration ne vaut que pour les marchés ouverts : une attribution n'a pas d'échéance.
+  const expirationOk = (a: any) =>
+    (type && estAttribution(a)) || !expireFiltre || (expireFiltre === 'OUI' ? a.estExpire : expireFiltre !== 'NON' || !a.estExpire);
+
+  const toutes = lignesBrutes.map(supaAlerteClientVersForme);
+  const retenues = toutes.filter((a: any) => {
     if (statutFiltre && a.statutPipeline !== statutFiltre) return false;
     if (etatFiltre && a.etat !== etatFiltre) return false;
     if (luFiltre === 'OUI' && !a.lu) return false;
@@ -1035,12 +1042,16 @@ async function tryClientAlertsFromSupabase(idClient: string, query: any) {
       const d = new Date(a.dateMatch);
       if (isNaN(d.getTime()) || d > dateTo) return false;
     }
-    if (expireFiltre === 'OUI' && !a.estExpire) return false;
-    if (expireFiltre === 'NON' && a.estExpire) return false;
-    return true;
+    return expirationOk(a);
   });
 
-  const { origines, alertes: filtrees } = filtrerParOrigine(retenues, lireOrigine(p.origine));
+  const { types, origines, alertes: filtrees } = separerAlertes(retenues, type, lireOrigine(p.origine));
+
+  // Compteurs des onglets d'état, limités à la vue en cours (type et expiration)
+  const vue = separerAlertes(toutes.filter(expirationOk), type, null).alertes;
+  const nbEtat = (etat: string) => vue.filter((a: any) => a.etat === etat).length;
+  const etats = { total: vue.length, nouveaux: nbEtat('NOUVEAU'), sauvegardes: nbEtat('SAUVEGARDE'), traites: nbEtat('TRAITE'), ignores: nbEtat('IGNORE') };
+
   filtrees.sort((a: any, b: any) => comparerAlertes(a, b, sortBy, sortOrder));
 
   const total = filtrees.length;
@@ -1050,7 +1061,7 @@ async function tryClientAlertsFromSupabase(idClient: string, query: any) {
     succes: true,
     code: 200,
     message: 'Liste récupérée.',
-    donnees: { total, limit, offset, count: page.length, alertes: page, origines },
+    donnees: { total, limit, offset, count: page.length, alertes: page, origines, types, etats },
     timestamp: new Date().toISOString()
   };
 }
@@ -1129,6 +1140,7 @@ async function tryClientStatsDashboardFromSupabase(idClient: string, jours: numb
   let prochaineEcheance = '';
   let prochaineDate: Date | null = null;
   recentes.forEach((a: any) => {
+    if (estAttribution(a)) return; // quelques attributions portent une date limite estimée, sans valeur
     const d = statsParserDateLimite(a.dateLimite);
     if (!d || d < new Date()) return;
     if (!prochaineDate || d < prochaineDate) { prochaineDate = d; prochaineEcheance = a.dateLimite; }
@@ -1352,17 +1364,22 @@ app.get('/api/client/alerts', async (req: Request, res: Response) => {
   } catch (err) {
     console.warn('[Chantier 2] Echec de la lecture rapide (alertes client), repli sur Apps Script :', err);
   }
-  // Repli : Apps Script ne connaît pas le filtre « origine ». On lui demande alors ses résultats
-  // en une fois (500 au plus, sa limite), puis on filtre et on pagine ici.
+  // Repli : Apps Script ne connaît pas les filtres « origine » et « type ». On lui demande alors
+  // ses résultats en une fois (500 au plus, sa limite), puis on filtre, trie et pagine ici.
   const origine = lireOrigine(req.query.origine);
-  if (origine) {
-    const { origine: _o, ...autresFiltres } = req.query;
+  const type = lireType(req.query.type);
+  if (origine || type) {
+    const { origine: _o, type: _t, ...autresFiltres } = req.query;
+    if (type === 'ATTRIBUTION') delete autresFiltres.expire;
     const complete = await forwardToAppsScript(
       { method: 'GET', headers: req.headers, ip: req.ip, socket: req.socket, query: { ...autresFiltres, limit: '500', offset: '0' } } as any,
       '/client/alerts'
     );
     if (complete.succes && Array.isArray(complete.donnees?.alertes)) {
-      const { origines, alertes } = filtrerParOrigine(complete.donnees.alertes as any[], origine);
+      const { origines, alertes } = separerAlertes(complete.donnees.alertes as any[], type, origine);
+      alertes.sort((a, b) =>
+        comparerAlertes(a, b, String(req.query.sortBy || 'date').toLowerCase(), String(req.query.sortOrder || 'desc').toLowerCase())
+      );
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = Math.max(0, Number(req.query.offset) || 0);
       const page = alertes.slice(offset, offset + limit);

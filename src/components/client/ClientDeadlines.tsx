@@ -57,7 +57,7 @@ export const ClientDeadlines: React.FC<ClientDeadlinesProps> = ({ onNavigate }) 
   const load = async () => {
     setLoading(true);
     try {
-      const res = await api.getAlerts({ expire: 'NON', sortBy: 'deadline', sortOrder: 'asc', limit: 200 });
+      const res = await api.getAlerts({ type: 'OUVERT', expire: 'NON', sortBy: 'deadline', sortOrder: 'asc', limit: 200 });
       setAlerts(Array.isArray(res.donnees?.alertes) ? res.donnees.alertes : []);
     } catch (e: any) {
       toast.error('Erreur', e.message);
@@ -135,7 +135,7 @@ export const ClientDeadlines: React.FC<ClientDeadlinesProps> = ({ onNavigate }) 
             Calendrier des échéances
           </h2>
           <p className="text-xs text-slate-500">
-            Avis actifs triés par date limite de dépôt au fuseau Africa/Douala (UTC+1).
+            Marchés ouverts triés par date limite de dépôt au fuseau Africa/Douala (UTC+1).
           </p>
         </div>
         <button

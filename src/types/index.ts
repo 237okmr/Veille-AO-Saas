@@ -1,4 +1,5 @@
 import type { OrigineAvis } from '../utils/sources';
+import type { TypeAlerte } from '../utils/attributions';
 
 export interface RadarBlipItem {
   idAO: string;
@@ -232,6 +233,7 @@ export interface TenderAlert {
   lienDAO?: string;
   lienDetail?: string;
   source?: string; // nom de la plateforme, tel que stocké dans TOUS_AO
+  typePublication?: string; // « Appel_Offres » ou « Attribution » : passer par estAttribution()
   secteur?: string;
   decision?: 'GO' | 'NOGO' | 'EN_ATTENTE';
   decisionJustification?: string;
@@ -498,6 +500,12 @@ export interface CompteursOrigine {
   international: number;
 }
 
+/** Compteurs de la vue en cours, calculés avec la liste (absents en repli Apps Script). */
+export interface CompteursVue {
+  types?: { ouverts: number; attributions: number };
+  etats?: Pick<AlertCounts, 'total' | 'nouveaux' | 'sauvegardes' | 'traites' | 'ignores'>;
+}
+
 export interface AlertFilterOptions {
   statut?: string;
   etat?: string;
@@ -506,6 +514,7 @@ export interface AlertFilterOptions {
   region?: string;
   procedure?: string;
   origine?: OrigineAvis;
+  type?: TypeAlerte;
   scoreMin?: number;
   search?: string;
   dateFrom?: string;
@@ -559,14 +568,12 @@ export const CAMEROON_REGIONS = [
   'Sud'
 ] as const;
 
-// Filtre de « Mes alertes » : codes réellement présents dans TOUS_AO. Le filtre cherche le code
-// à l'intérieur de la procédure : « AO » couvre AONO, AONR et AOIO ; « ATTR » couvre DEC-ATTR.
+// Filtre de « Mes alertes », pour les marchés ouverts : codes réellement présents dans TOUS_AO. Le
+// filtre cherche le code à l'intérieur de la procédure : « AO » couvre AONO, AONR et AOIO.
 export const FILTRE_PROCEDURES = [
   { code: 'AO', label: "Appels d'offres" },
   { code: 'DC', label: 'Demandes de cotation' },
-  { code: 'AMI', label: "Manifestations d'intérêt (AMI)" },
-  { code: 'ATTR', label: 'Attributions et résultats' },
-  { code: 'COMM', label: 'Communiqués' }
+  { code: 'AMI', label: "Manifestations d'intérêt (AMI)" }
 ] as const;
 
 export const CAMEROON_PROCEDURES = [

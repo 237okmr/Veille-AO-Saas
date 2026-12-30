@@ -5,6 +5,7 @@ import {
   AlertCounts,
   AlertFilterOptions,
   CompteursOrigine,
+  CompteursVue,
   SavedSearch,
   CAMEROON_REGIONS,
   FILTRE_PROCEDURES
@@ -35,6 +36,7 @@ import { AlertDetailModal } from './AlertDetailModal';
 import { ScoreBadge } from '../ui/ScoreBadge';
 import { SourceBadge } from '../ui/SourceBadge';
 import { OrigineAvis } from '../../utils/sources';
+import { estAttribution, TypeAlerte } from '../../utils/attributions';
 import { useToast } from '../../context/ToastContext';
 import { formaterDateDouala } from '../../utils/dates';
 import { formaterScore, SCORE_MAX } from '../../utils/score';
@@ -45,6 +47,16 @@ const ORIGINES: { valeur: '' | OrigineAvis; label: string; compteur: keyof Compt
   { valeur: '', label: 'Toutes', compteur: 'toutes' },
   { valeur: 'NATIONAL', label: 'Nationales', compteur: 'national' },
   { valeur: 'INTERNATIONAL', label: 'Internationales', compteur: 'international' }
+];
+
+const TYPES: { valeur: TypeAlerte; label: string; aide: string; compteur: 'ouverts' | 'attributions' }[] = [
+  { valeur: 'OUVERT', label: 'Marchés ouverts', aide: 'Vous pouvez encore déposer une offre.', compteur: 'ouverts' },
+  {
+    valeur: 'ATTRIBUTION',
+    label: 'Marchés attribués',
+    aide: 'Résultats déjà publiés : utiles pour proposer vos services en sous-traitance.',
+    compteur: 'attributions'
+  }
 ];
 
 interface ClientAlertsProps {
@@ -69,6 +81,8 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
   const [selectedProcedure, setSelectedProcedure] = useState<string>('');
   const [selectedOrigine, setSelectedOrigine] = useState<'' | OrigineAvis>('');
   const [origines, setOrigines] = useState<CompteursOrigine | null>(null);
+  const [selectedType, setSelectedType] = useState<TypeAlerte>('OUVERT');
+  const [vue, setVue] = useState<CompteursVue>({});
   const [scoreMin, setScoreMin] = useState<number>(0);
   const [onlyUnread, setOnlyUnread] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<TriAlertes>('date');
@@ -85,6 +99,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
         sortBy,
         sortOrder
       };
+      filters.type = selectedType;
       filters.expire = showExpired ? 'OUI' : 'NON';
       if (search) filters.search = search;
       if (selectedState) filters.etat = selectedState;
@@ -103,6 +118,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
         setAlerts(Array.isArray(alertsRes.donnees.alertes) ? alertsRes.donnees.alertes : []);
         setTotal(alertsRes.donnees.total || 0);
         setOrigines(alertsRes.donnees.origines || null);
+        setVue({ types: alertsRes.donnees.types, etats: alertsRes.donnees.etats });
       }
       if (countsRes.donnees) {
         setCounts(countsRes.donnees);
@@ -112,7 +128,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
     } finally {
       setLoading(false);
     }
-  }, [page, limit, sortBy, sortOrder, search, selectedState, selectedRegion, selectedProcedure, selectedOrigine, scoreMin, onlyUnread, showExpired, toast]);
+  }, [page, limit, sortBy, sortOrder, search, selectedState, selectedRegion, selectedProcedure, selectedOrigine, selectedType, scoreMin, onlyUnread, showExpired, toast]);
 
   useEffect(() => {
     loadAlerts();
@@ -124,18 +140,35 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
       .catch(() => {});
   }, []);
 
+  /** Change de vue ; retire les critères qui n'ont pas de sens pour un marché attribué. */
+  const changerType = (type: TypeAlerte) => {
+    setSelectedType(type);
+    if (type === 'ATTRIBUTION') {
+      setSelectedProcedure('');
+      setShowExpired(false);
+      if (sortBy === 'deadline') {
+        setSortBy('date');
+        setSortOrder('desc');
+      }
+    }
+    setPage(1);
+  };
+
   const handleApplySavedSearch = (s: SavedSearch) => {
     const f = s.filtres || {};
     setSearch(f.search || '');
     setSelectedState(f.etat || '');
     setSelectedRegion(f.region || '');
-    setSelectedProcedure(f.procedure || '');
+    // Une recherche sur les attributions est gardée sous la procédure « ATTR » (ou « COMM » auparavant)
+    const attribution = f.procedure === 'ATTR' || f.procedure === 'COMM';
+    setSelectedType(attribution ? 'ATTRIBUTION' : 'OUVERT');
+    setSelectedProcedure(attribution ? '' : f.procedure || '');
     setSelectedOrigine('');
     setScoreMin(Number(f.scoreMin) || 0);
     setOnlyUnread(f.lu === 'NON');
-    setShowExpired(f.expire === 'OUI');
-    if (f.sortBy) setSortBy(f.sortBy);
-    if (f.sortOrder) setSortOrder(f.sortOrder);
+    setShowExpired(!attribution && f.expire === 'OUI');
+    if (f.sortBy) setSortBy(attribution && f.sortBy === 'deadline' ? 'date' : f.sortBy);
+    if (f.sortOrder) setSortOrder(attribution && f.sortBy === 'deadline' ? 'desc' : f.sortOrder);
     setPage(1);
     toast.success('Recherche appliquée', s.nom);
   };
@@ -148,7 +181,8 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
     if (search) filtres.search = search;
     if (selectedState) filtres.etat = selectedState;
     if (selectedRegion) filtres.region = selectedRegion;
-    if (selectedProcedure) filtres.procedure = selectedProcedure;
+    if (selectedType === 'ATTRIBUTION') filtres.procedure = 'ATTR';
+    else if (selectedProcedure) filtres.procedure = selectedProcedure;
     if (scoreMin > 0) filtres.scoreMin = scoreMin;
     if (onlyUnread) filtres.lu = 'NON';
     if (showExpired) filtres.expire = 'OUI';
@@ -237,9 +271,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
         link.click();
         document.body.removeChild(link);
         toast.success('Export CSV généré avec succès', `${res.donnees.count} avis exportés`);
-        if (selectedOrigine) {
-          toast.warning('Export : toutes les sources', 'Le filtre de source ne s’applique pas encore au fichier CSV. Les autres filtres sont respectés.');
-        }
+        toast.warning('Contenu du fichier', 'Il réunit marchés ouverts et marchés attribués, toutes sources confondues. Les autres filtres sont respectés.');
       }
     } catch (err: any) {
       toast.error("Erreur lors de l'export", err.message);
@@ -278,8 +310,11 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowExpired((v) => !v)}
+          {selectedType === 'OUVERT' && <button
+            onClick={() => {
+              setShowExpired((v) => !v);
+              setPage(1);
+            }}
             className={`flex items-center gap-2 py-2 px-4 rounded-xl text-xs font-semibold border transition-colors ${
               showExpired
                 ? 'bg-slate-800 text-white border-slate-800'
@@ -288,7 +323,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
           >
             <Archive className="w-4 h-4" />
             <span>{showExpired ? 'Voir les avis actifs' : 'Voir les avis expirés'}</span>
-          </button>
+          </button>}
 
           <button
             onClick={handleExportCsv}
@@ -299,6 +334,32 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
             <span>{exporting ? 'Génération...' : 'Exporter en CSV'}</span>
           </button>
         </div>
+      </div>
+
+      {/* Marchés ouverts / marchés attribués */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="group" aria-label="Type de marché">
+        {TYPES.map((ty) => {
+          const actif = selectedType === ty.valeur;
+          return (
+            <button
+              key={ty.valeur}
+              type="button"
+              aria-pressed={actif}
+              onClick={() => changerType(ty.valeur)}
+              className={`text-left p-4 rounded-2xl border transition-colors cursor-pointer ${
+                actif ? 'border-teal-700 bg-teal-50/60 ring-1 ring-teal-700' : 'border-slate-200 bg-white hover:border-teal-500/50'
+              }`}
+            >
+              <span className={`text-sm font-bold ${actif ? 'text-teal-800' : 'text-slate-900'}`}>
+                {ty.label}
+                {vue.types && <span className="ml-1.5 font-semibold tabular-nums">({vue.types[ty.compteur]})</span>}
+              </span>
+              <span className="block text-xs text-slate-600 mt-0.5">
+                {ty.valeur === 'OUVERT' && showExpired ? 'Affichage des avis expirés : le dépôt est terminé.' : ty.aide}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* State Filter Pills / Tabs */}
@@ -314,8 +375,8 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <span>Toutes les alertes</span>
-          <span className="text-[11px] opacity-80 tabular-nums">({counts?.total ?? 0})</span>
+          <span>Toutes</span>
+          <span className="text-[11px] opacity-80 tabular-nums">({vue.etats?.total ?? counts?.total ?? 0})</span>
         </button>
 
         <button
@@ -330,7 +391,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
           }`}
         >
           <span>Nouveaux</span>
-          <span className="text-[11px] opacity-80 tabular-nums">({counts?.nouveaux ?? 0})</span>
+          <span className="text-[11px] opacity-80 tabular-nums">({vue.etats?.nouveaux ?? counts?.nouveaux ?? 0})</span>
         </button>
 
         <button
@@ -345,7 +406,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
           }`}
         >
           <span>Sauvegardés</span>
-          <span className="text-[11px] opacity-80 tabular-nums">({counts?.sauvegardes ?? 0})</span>
+          <span className="text-[11px] opacity-80 tabular-nums">({vue.etats?.sauvegardes ?? counts?.sauvegardes ?? 0})</span>
         </button>
 
         <button
@@ -360,7 +421,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
           }`}
         >
           <span>Traités</span>
-          <span className="text-[11px] opacity-80 tabular-nums">({counts?.traites ?? 0})</span>
+          <span className="text-[11px] opacity-80 tabular-nums">({vue.etats?.traites ?? counts?.traites ?? 0})</span>
         </button>
 
         <button
@@ -375,7 +436,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
           }`}
         >
           <span>Ignorés</span>
-          <span className="text-[11px] opacity-80 tabular-nums">({counts?.ignores ?? 0})</span>
+          <span className="text-[11px] opacity-80 tabular-nums">({vue.etats?.ignores ?? counts?.ignores ?? 0})</span>
         </button>
       </div>
 
@@ -453,8 +514,8 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
             </select>
           </div>
 
-          {/* Procedure Select */}
-          <div>
+          {/* Procedure Select (sans objet pour un marché déjà attribué) */}
+          {selectedType === 'OUVERT' && <div>
             <select
               value={selectedProcedure}
               onChange={(e) => {
@@ -470,7 +531,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
                 </option>
               ))}
             </select>
-          </div>
+          </div>}
 
           {/* Sort By */}
           <div>
@@ -486,7 +547,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
             >
               <option value="date-desc">Plus récents d'abord</option>
               <option value="score-desc">Score de pertinence le plus élevé</option>
-              <option value="deadline-asc">Date limite la plus proche</option>
+              {selectedType === 'OUVERT' && <option value="deadline-asc">Date limite la plus proche</option>}
             </select>
           </div>
         </div>
@@ -581,7 +642,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
       ) : alerts.length === 0 ? (
         <div className="p-12 text-center rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
           <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-            Aucun appel d'offres ne correspond à vos critères de recherche.
+            {selectedType === 'OUVERT' ? 'Aucun marché ouvert' : 'Aucun marché attribué'} ne correspond à vos critères de recherche.
           </p>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
             Essayez d'élargir vos filtres régionaux, de réduire le score minimal ou de réinitialiser la recherche.
@@ -676,7 +737,11 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
                     <span>{formatFcfa(alert.montant)}</span>
                   </div>
                 )}
-                {formatDate(alert.dateLimite) !== '—' && (
+                {estAttribution(alert) ? (
+                  <span className="px-2 py-0.5 rounded-pilule bg-slate-100 text-slate-700 font-semibold">
+                    Marché attribué{formatDate(alert.datePublication) !== '—' ? ` · publié le ${formatDate(alert.datePublication)}` : ''}
+                  </span>
+                ) : formatDate(alert.dateLimite) !== '—' && (
                   <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
                     <Clock className="w-3.5 h-3.5" />
                     <span>Dépôt limite : {formatDate(alert.dateLimite)}</span>

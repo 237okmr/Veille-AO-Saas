@@ -113,8 +113,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) 
         api.getStatsByProcedure(90),
         api.getStatsTimeline(30),
         api.getTopMO(90, 5),
-        api.getAlerts({ limit: 4, expire: 'NON', sortBy: 'score', sortOrder: 'desc' }),
-        api.getAlerts({ expire: 'NON', sortBy: 'deadline', sortOrder: 'asc', limit: 200 })
+        api.getAlerts({ limit: 4, type: 'OUVERT', expire: 'NON', sortBy: 'score', sortOrder: 'desc' }),
+        api.getAlerts({ type: 'OUVERT', expire: 'NON', sortBy: 'deadline', sortOrder: 'asc', limit: 200 })
       ]);
 
       if (sRes.donnees) setStats(sRes.donnees);

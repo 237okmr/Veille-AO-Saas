@@ -27,6 +27,7 @@ import { useToast } from '../../context/ToastContext';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { SourceBadge } from '../ui/SourceBadge';
+import { estAttribution } from '../../utils/attributions';
 import { SidePanel } from '../ui/SidePanel';
 import { formaterDateDouala, formaterDateHeureDouala } from '../../utils/dates';
 import { formaterScore, scoreEnPourcentage } from '../../utils/score';
@@ -307,6 +308,7 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
   };
 
   const raisonIgnoree = extraireRaisonIgnorer(note);
+  const attribue = estAttribution(alert);
 
   const header = (
     <div className="flex items-start justify-between p-6">
@@ -505,12 +507,19 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
             </div>
           )}
 
+          {attribue && (
+            <div className="p-4 rounded-xl bg-slate-100 text-[0.875rem] text-slate-700 leading-relaxed">
+              <p className="font-bold text-slate-900">Marché déjà attribué</p>
+              <p>Le dépôt des offres est terminé. L’avis publié peut vous aider à identifier l’entreprise retenue, pour lui proposer vos services en sous-traitance.</p>
+            </div>
+          )}
+
           {/* Grille des caractéristiques clés */}
           <div className="grid grid-cols-1 gap-3">
             <div className="p-3.5 rounded-xl border border-slate-200 bg-white shadow-2xs">
               <div className="flex items-center gap-2 text-[0.8125rem] text-slate-500 mb-1">
                 <Banknote className="w-4 h-4 text-teal-600" />
-                <span>Budget Estimé</span>
+                <span>{attribue ? 'Montant' : 'Budget Estimé'}</span>
               </div>
               <p className="text-[0.9375rem] font-bold font-mono text-slate-900 tabular-nums">
                 {formatFcfa(alert.montant)}
@@ -520,10 +529,10 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
             <div className="p-3.5 rounded-xl border border-slate-200 bg-white shadow-2xs">
               <div className="flex items-center gap-2 text-[0.8125rem] text-slate-500 mb-1">
                 <Clock className="w-4 h-4 text-amber-500" />
-                <span>Date Limite de Dépôt</span>
+                <span>{attribue ? 'Résultat publié le' : 'Date Limite de Dépôt'}</span>
               </div>
               <p className="text-[0.875rem] font-semibold text-slate-900">
-                {formatDate(alert.dateLimite)}
+                {formatDate(attribue ? alert.datePublication : alert.dateLimite)}
               </p>
             </div>
 
@@ -576,7 +585,7 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
           <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3 shadow-2xs">
             <div className="flex items-center gap-2 text-[0.8125rem] font-bold text-slate-900">
               <Tag className="w-4 h-4 text-teal-700" />
-              <span>Décision de soumission (Go / No-Go)</span>
+              <span>{attribue ? 'Sous-traitance : contacter le titulaire ? (Go / No-Go)' : 'Décision de soumission (Go / No-Go)'}</span>
               {alert.decisionPar && (
                 <span className="ml-auto text-[0.8125rem] font-normal text-slate-500">
                   Dernière décision par {alert.decisionPar}
@@ -632,8 +641,8 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
             </div>
           </div>
 
-          {/* Assemblage de la liasse de soumission (visible seulement si décision = GO) */}
-          {decision === 'GO' && (
+          {/* Assemblage de la liasse de soumission (seulement si décision = GO et marché encore ouvert) */}
+          {decision === 'GO' && !attribue && (
             <div className="p-4 rounded-xl border border-teal-200 bg-teal-50/40 space-y-3 shadow-2xs">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-[0.8125rem] font-bold text-teal-900">

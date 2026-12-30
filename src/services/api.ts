@@ -11,6 +11,7 @@ import {
   AlertNote,
   SourceFraicheur,
   CompteursOrigine,
+  CompteursVue,
   SavedSearch,
   AlertCounts,
   ClientDashboardStats,
@@ -288,6 +289,7 @@ export const api = {
     if (filters.region) query.set('region', filters.region);
     if (filters.procedure) query.set('procedure', filters.procedure);
     if (filters.origine) query.set('origine', filters.origine);
+    if (filters.type) query.set('type', filters.type);
     if (filters.scoreMin) query.set('scoreMin', String(filters.scoreMin));
     if (filters.search) query.set('search', filters.search);
     if (filters.dateFrom) query.set('dateFrom', filters.dateFrom);
@@ -298,7 +300,7 @@ export const api = {
     if (filters.offset) query.set('offset', String(filters.offset));
 
     const qs = query.toString();
-    return request<{ total: number; limit: number; offset: number; count: number; alertes: TenderAlert[]; origines?: CompteursOrigine }>(
+    return request<{ total: number; limit: number; offset: number; count: number; alertes: TenderAlert[]; origines?: CompteursOrigine } & CompteursVue>(
       `/client/alerts${qs ? `?${qs}` : ''}`
     );
   },

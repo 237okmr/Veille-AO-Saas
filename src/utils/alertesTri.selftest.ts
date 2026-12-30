@@ -6,6 +6,7 @@
 import assert from 'node:assert';
 import { comparerAlertes, correspondRegion } from './alertesTri';
 import { filtrerParOrigine, libelleSource, lireOrigine, origineSource } from './sources';
+import { estAttribution, lireType, separerAlertes } from './attributions';
 import { formaterScore, niveauScore, scoreEnPourcentage } from './score';
 
 const al = (id: string, score: number, dateMatch: string, dateLimite: string) => ({ id, score, dateMatch, dateLimite });
@@ -65,4 +66,26 @@ assert.deepStrictEqual(filtrerParOrigine(parSource, 'INTERNATIONAL'), {
 });
 assert.strictEqual(filtrerParOrigine(parSource, null).alertes.length, 3);
 
-console.log('alertesTri.ts, sources.ts et score.ts : tous les tests passent');
+// Attributions : combinaisons réellement présentes dans TOUS_AO au 30/12/2026
+assert.ok(estAttribution({ typePublication: 'Attribution', procedure: 'AONO', dateLimite: 'N/A (Marché attribué)' }));
+assert.ok(estAttribution({ typePublication: 'Attribution', procedure: 'DC', dateLimite: '01-01-1970 10:53' }));
+assert.ok(estAttribution({ typePublication: 'Appel_Offres', procedure: 'ATTRIBUTION', dateLimite: '~28-09-2026 12:00' }));
+assert.ok(estAttribution({ typePublication: 'Attribution', procedure: 'COMM' }));
+for (const procedure of ['AONO', 'AMI', 'DC', 'AUTRE', 'DDP', 'AO', '']) {
+  assert.ok(!estAttribution({ typePublication: 'Appel_Offres', procedure, dateLimite: '18-01-2027 12:00' }), procedure);
+}
+assert.ok(!estAttribution({}));
+assert.strictEqual(lireType('ouvert'), 'OUVERT');
+assert.strictEqual(lireType(undefined), null);
+const mixte = [
+  { source: 'ARMP Cameroun', typePublication: 'Attribution' },
+  { source: 'ARMP Cameroun', typePublication: 'Appel_Offres' },
+  { source: 'BAD', typePublication: 'Appel_Offres' }
+];
+const ouverts = separerAlertes(mixte, 'OUVERT', 'NATIONAL');
+assert.deepStrictEqual(ouverts.types, { ouverts: 1, attributions: 1 });
+assert.deepStrictEqual(ouverts.origines, { toutes: 2, national: 1, international: 1 });
+assert.deepStrictEqual(ouverts.alertes, [mixte[1]]);
+assert.strictEqual(separerAlertes(mixte, null, null).alertes.length, 3, 'sans filtre : rien ne disparaît');
+
+console.log('alertesTri.ts, sources.ts, attributions.ts et score.ts : tous les tests passent');
