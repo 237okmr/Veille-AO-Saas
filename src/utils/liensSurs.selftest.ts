@@ -137,6 +137,11 @@ assert.strictEqual(
   'https://exemple.cm/dossier.pdf',
   'Un lien hors pridesoft.armp.cm doit être renvoyé tel quel'
 );
+assert.strictEqual(
+  lienDaoPourAffichage('http://pridesoft.armp.cm//0903_dao_dl?id=2', 'abc123'),
+  '/api/client/dao-proxy?url=' + encodeURIComponent('http://pridesoft.armp.cm//0903_dao_dl?id=2') + '&token=abc123',
+  'Un jeton fourni doit être ajouté au relais pour les liens pridesoft.armp.cm'
+);
 assert.strictEqual(lienDaoPourAffichage(''), null, 'lienDaoPourAffichage avec chaîne vide doit renvoyer null');
 assert.strictEqual(lienDaoPourAffichage(null), null, 'lienDaoPourAffichage avec null doit renvoyer null');
 assert.strictEqual(

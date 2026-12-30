@@ -58,14 +58,18 @@ const HOTE_DAO_PROXY = 'pridesoft.armp.cm';
 /**
  * Comme lienSur, mais fait passer les liens du portail pridesoft.armp.cm par le
  * relais server.ts (leur page renvoie sinon une erreur serveur connue côté ARMP).
+ * Le relais exige une authentification ; comme ce lien est ouvert par un simple
+ * clic (nouvel onglet, sans en-tête possible), le jeton doit être passé en
+ * paramètre d'adresse.
  */
-export function lienDaoPourAffichage(valeur: unknown): string | null {
+export function lienDaoPourAffichage(valeur: unknown, jetonAuth?: string | null): string | null {
   const sur = lienSur(valeur);
   if (!sur) return null;
   try {
     const hote = new URL(sur).hostname.toLowerCase();
     if (hote === HOTE_DAO_PROXY) {
-      return `/api/client/dao-proxy?url=${encodeURIComponent(sur)}`;
+      const base = `/api/client/dao-proxy?url=${encodeURIComponent(sur)}`;
+      return jetonAuth ? `${base}&token=${encodeURIComponent(jetonAuth)}` : base;
     }
   } catch {
     return null;

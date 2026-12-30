@@ -11,7 +11,7 @@ import {
   X
 } from 'lucide-react';
 import { AdminClientAlertItem } from '../../../types';
-import { api } from '../../../services/api';
+import { api, getToken } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { exportAlertsToCsv } from '../../../utils/exportCsv';
 import { formaterDateDouala, formaterDateHeureDouala } from '../../../utils/dates';
@@ -673,7 +673,7 @@ export const ClientAlertsTab: React.FC<ClientAlertsTabProps> = ({ clientId, clie
                   ) : null;
                 })()}
                 {(() => {
-                  const lienDaoAffiche = lienDaoPourAffichage(selectedAlert.lienDAO);
+                  const lienDaoAffiche = lienDaoPourAffichage(selectedAlert.lienDAO, getToken());
                   return lienDaoAffiche ? (
                     <a
                       href={lienDaoAffiche}

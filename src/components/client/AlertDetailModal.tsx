@@ -22,7 +22,7 @@ import {
   PackageCheck,
   Users
 } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, getToken } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
@@ -821,7 +821,7 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
                 ) : null;
               })()}
               {(() => {
-                const lienDaoAffiche = lienDaoPourAffichage(alert.lienDAO);
+                const lienDaoAffiche = lienDaoPourAffichage(alert.lienDAO, getToken());
                 return lienDaoAffiche ? (
                   <a
                     href={lienDaoAffiche}

@@ -1416,8 +1416,13 @@ async function telechargerDaoArmp_(url: string): Promise<{ ok: true; buffer: Buf
 // Relais du DAO ARMP pour le client : n'accepte que des adresses pridesoft.armp.cm (aucune autre
 // adresse ne peut transiter par ce relais) afin d'éviter tout détournement en proxy ouvert.
 app.get('/api/client/dao-proxy', async (req: Request, res: Response) => {
-  const idClient = await resoudreClient(req);
-  if (!idClient) {
+  // Ce lien est ouvert par un simple clic (nouvel onglet) : aucun en-tête Authorization n'est
+  // envoyé, donc le jeton est accepté en paramètre d'adresse, comme pour le proxy générique.
+  if (!req.headers.authorization && req.query.token) {
+    req.headers.authorization = `Bearer ${req.query.token}`;
+  }
+  const [idClient, estAdmin] = await Promise.all([resoudreClient(req), estAdministrateur(req)]);
+  if (!idClient && !estAdmin) {
     return res.status(401).json({ succes: false, code: 401, message: 'Authentification requise.', donnees: null, timestamp: new Date().toISOString() });
   }
 
