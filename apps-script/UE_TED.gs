@@ -1,17 +1,26 @@
-// >>> FICHIER : UE_TED.gs <<< (nouveau — test en lecture seule, rien n'est écrit dans le classeur)
+// >>> FICHIER : UE_TED.gs <<< (à coller dans l'onglet du même nom)
 /**
- * Essai de l'API publique TED (Tenders Electronic Daily, Union européenne) pour voir si
- * elle remonte des avis pertinents pour le Cameroun (marchés financés par l'UE, acheteur
- * "INTPA - International Partnerships", lieu d'exécution Cameroun).
+ * Collecte des avis de l'Union européenne liés au Cameroun, via l'API publique TED
+ * (Tenders Electronic Daily). Aucune clé API nécessaire.
  *
- * N'écrit RIEN dans le classeur, n'envoie aucun e-mail. Journal (Logger.log) uniquement.
- * Aucune clé API nécessaire : l'API de recherche TED est publique.
+ * SEULE uetedCollecteQuotidienne() écrit dans le classeur (onglet TOUS_AO).
+ * Toutes les autres fonctions sont en lecture seule. Aucun e-mail.
  */
 
 const UETED_ENDPOINT = "https://api.ted.europa.eu/v3/notices/search";
 const UETED_CHAMPS = ["publication-number", "notice-title", "buyer-name", "place-of-performance", "deadline-date-lot"];
-const UETED_TAMPON_NOM = "TED_UE";
-const UETED_TAMPON_ENTETES = ["ID_AO", "Numero_Avis", "Date_Collecte", "Date_publication", "Source_Plateforme", "Titre_AO", "Maitre_Ouvrage", "Region", "Type_Procedure", "Type_Budget", "Montant", "Date_Limite", "Lien_Fiche_Detail", "Lien_DAO", "Statut_Traitement", "Type_Publication", "Attributaire_Principal", "Montant_Attribue", "Date_Attribution", "Trace_Doublon"];
+const UETED_CHAMPS_COLLECTE = [
+  "publication-number", "publication-date", "form-type", "procedure-identifier", "procedure-type",
+  "notice-title", "buyer-name", "place-of-performance",
+  "deadline-receipt-tender-date-lot", "deadline-receipt-tender-time-lot",
+  "deadline-receipt-request-date-lot", "deadline-receipt-request-time-lot",
+  "deadline-receipt-expressions-date-lot", "deadline-receipt-expressions-time-lot",
+  "estimated-value-proc", "estimated-value-cur-proc", "total-value", "total-value-cur", "winner-name"
+];
+const UETED_PAYS_MAX = 15;                        // au-delà, l'avis concerne trop peu le Cameroun
+const UETED_PARITE_EURO_FCFA = 655.957;           // parité fixe officielle
+const UETED_ATTRIBUTIONS_DEPUIS = "2026-12-31";   // attributions plus anciennes ignorées
+const UETED_DEPART_MAX_MS = 150000;               // routine de nuit : ne démarre plus après 150 s
 const UETED_FENETRE_JOURS = 180;
 
 /** Appelle l'API TED avec une requête donnée et renvoie la réponse brute (ou l'erreur). */
@@ -129,7 +138,7 @@ function uetedTesterFiltreDate() {
 }
 
 // ---------------------------------------------------------------------------
-// REMPLISSAGE DE L'ONGLET TAMPON (écrit UNIQUEMENT dans TED_UE, jamais TOUS_AO)
+// MISE EN FORME DES CHAMPS
 // ---------------------------------------------------------------------------
 
 /** Extrait un texte lisible d'un champ TED (chaîne, tableau, ou objet multilingue). */
@@ -140,12 +149,12 @@ function uetedExtraireTexte(valeur) {
   const preferences = ["fra", "eng"];
   for (let i = 0; i < preferences.length; i++) {
     const v = valeur[preferences[i]];
-    if (v && v.length) return v[0];
+    if (v && v.length) return Array.isArray(v) ? v[0] : v;
   }
   const clefs = Object.keys(valeur);
   for (let i = 0; i < clefs.length; i++) {
     const v = valeur[clefs[i]];
-    if (v && v.length) return v[0];
+    if (v && v.length) return Array.isArray(v) ? v[0] : v;
   }
   return "";
 }
@@ -166,90 +175,6 @@ function uetedLienNotice(avis) {
   if (pdf.ENG) return pdf.ENG;
   const clefs = Object.keys(pdf);
   return clefs.length ? pdf[clefs[0]] : "";
-}
-
-/** Crée l'onglet TED_UE avec ses en-têtes s'il n'existe pas déjà. */
-function uetedObtenirOngletTampon() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let feuille = ss.getSheetByName(UETED_TAMPON_NOM);
-  if (!feuille) {
-    feuille = ss.insertSheet(UETED_TAMPON_NOM);
-    feuille.appendRow(UETED_TAMPON_ENTETES);
-    feuille.setFrozenRows(1);
-  }
-  return feuille;
-}
-
-/**
- * Remplit l'onglet TED_UE avec les avis Cameroun (buyer-country = CMR) des
- * UETED_FENETRE_JOURS derniers jours, non déjà présents. N'ÉCRIT RIEN dans
- * TOUS_AO. Statut forcé à NOUVEAU ; aucune ligne existante n'est modifiée.
- */
-function uetedRemplirTampon() {
-  Logger.log("=================================================");
-  Logger.log("[TED] Remplissage de l'onglet " + UETED_TAMPON_NOM + " (fenêtre " + UETED_FENETRE_JOURS + "j)");
-  const feuille = uetedObtenirOngletTampon();
-  const champs = UETED_CHAMPS.concat(["publication-date"]);
-  const corps = {
-    query: '(buyer-country = CMR OR place-of-performance IN (CMR)) SORT BY publication-date DESC',
-    fields: champs,
-    page: 1,
-    limit: 50,
-    scope: "ALL",
-    checkQuerySyntax: false,
-    paginationMode: "PAGE_NUMBER"
-  };
-  const options = {
-    method: "post",
-    contentType: "application/json",
-    payload: JSON.stringify(corps),
-    muteHttpExceptions: true
-  };
-  const reponse = UrlFetchApp.fetch(UETED_ENDPOINT, options);
-  if (reponse.getResponseCode() !== 200) {
-    Logger.log("❌ HTTP " + reponse.getResponseCode() + " — abandon, rien écrit.");
-    Logger.log("=================================================");
-    return;
-  }
-  const j = JSON.parse(reponse.getContentText());
-  const avisBruts = j.notices || [];
-
-  const limite = new Date();
-  limite.setDate(limite.getDate() - UETED_FENETRE_JOURS);
-
-  const dataExistante = feuille.getDataRange().getValues();
-  const dejaPresents = new Set();
-  for (let i = 1; i < dataExistante.length; i++) {
-    dejaPresents.add(String(dataExistante[i][1] || "").trim());
-  }
-
-  let ajoutes = 0, horsFenetre = 0, dejaLa = 0;
-  avisBruts.forEach(function (a) {
-    const pd = a["publication-date"];
-    const d = pd ? new Date(pd) : null;
-    if (!d || isNaN(d.getTime()) || d < limite) { horsFenetre++; return; }
-
-    const numero = a["publication-number"] || "";
-    if (!numero || dejaPresents.has(numero)) { dejaLa++; return; }
-
-    const ligne = [
-      "TED_" + numero, numero,
-      Utilities.formatDate(new Date(), "Africa/Douala", "yyyy-MM-dd HH:mm"),
-      uetedFormaterDateFr(pd), "TED (UE)",
-      uetedExtraireTexte(a["notice-title"]), uetedExtraireTexte(a["buyer-name"]),
-      uetedExtraireTexte(a["place-of-performance"]), "", "", "", "",
-      uetedLienNotice(a), "", "NOUVEAU", "Appel_Offres", "", "", "", ""
-    ];
-    feuille.appendRow(ligne);
-    dejaPresents.add(numero);
-    ajoutes++;
-  });
-
-  Logger.log("Avis reçus : " + avisBruts.length + " | ✅ ajoutés : " + ajoutes +
-             " | hors fenêtre " + UETED_FENETRE_JOURS + "j : " + horsFenetre +
-             " | déjà présents : " + dejaLa);
-  Logger.log("(Rien écrit dans TOUS_AO — uniquement dans l'onglet " + UETED_TAMPON_NOM + ".)");
-  Logger.log("=================================================");
 }
 
 /**
@@ -395,51 +320,289 @@ function uetedTesterTriDate() {
 }
 
 // ---------------------------------------------------------------------------
-// FUSION DU TAMPON VERS TOUS_AO (écrit en production — tester en bac à sable
-// avant toute exécution sur le classeur de production)
+// COLLECTE VERS TOUS_AO (LOT UE, 30/12/2026)
+//
+//   uetedTesterCollecteABlanc()  : lecture seule, journalise ce qui serait écrit
+//   uetedCollecteQuotidienne()   : ÉCRIT dans TOUS_AO (à faire appeler par la
+//                                  routine de nuit, juste après l'ARMP)
+//
+// Une ligne par marché : ID_AO = "TED_" + identifiant européen de procédure,
+// commun à toutes les republications d'un même marché. Une republication ne
+// crée donc pas de ligne : elle corrige Date_Limite et Lien_Fiche_Detail.
+// Aucune ligne supprimée, aucun statut modifié, aucun e-mail, aucun appel IA.
+// La déduplication et la validation habituelles passent ensuite.
 // ---------------------------------------------------------------------------
 
-/**
- * Copie dans TOUS_AO chaque ligne de TED_UE encore au statut NOUVEAU, marque
- * ensuite cette ligne FUSIONNÉ dans le tampon (jamais supprimée, jamais
- * refusionnée), puis relance le dédoublonnage habituel (Deduplication.gs) sur
- * TOUS_AO pour que les nouveaux avis TED soient traités comme n'importe quelle
- * autre collecte, y compris vis-à-vis des écritures de Spark.
- */
-function uetedFusionnerVersTousAo() {
-  Logger.log("=================================================");
-  Logger.log("[TED] Fusion de l'onglet " + UETED_TAMPON_NOM + " vers TOUS_AO");
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const tampon = ss.getSheetByName(UETED_TAMPON_NOM);
-  const tousAo = ss.getSheetByName("TOUS_AO");
-  if (!tampon || !tousAo) {
-    Logger.log("❌ Onglet " + (tampon ? "TOUS_AO" : UETED_TAMPON_NOM) + " introuvable — abandon.");
-    Logger.log("=================================================");
-    return;
-  }
+/** Renvoie toujours un tableau (l'API donne tantôt une valeur, tantôt une liste). */
+function uetedListe(valeur) {
+  if (valeur === undefined || valeur === null || valeur === "") return [];
+  return Array.isArray(valeur) ? valeur : [valeur];
+}
 
-  const data = tampon.getDataRange().getValues();
-  let fusionnes = 0;
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][14] || "").trim() !== "NOUVEAU") continue;
-    tousAo.appendRow(data[i]);
-    tampon.getRange(i + 1, 15).setValue("FUSIONNÉ");
-    fusionnes++;
-  }
+/** Codes pays distincts d'un avis ("CMR", "FRA"...). Les codes de région ("FR101") sont ignorés. */
+function uetedPays(avis) {
+  const pays = uetedListe(avis["place-of-performance"]).filter(function (c) { return /^[A-Z]{3}$/.test(c); });
+  return Array.from(new Set(pays));
+}
 
-  Logger.log("✅ " + fusionnes + " avis fusionnés vers TOUS_AO.");
-  if (fusionnes > 0) {
-    Logger.log("[TED] Lancement du dédoublonnage habituel sur TOUS_AO...");
-    dedupExecuterPostCollecte();
+/** "2027-03-05+01:00" et "10:00:00+01:00" -> { date, avecHeure }. Sans heure : fin de journée à Douala. */
+function uetedEcheance(jour, heure) {
+  const j = /^(\d{4}-\d{2}-\d{2})/.exec(String(jour || ""));
+  if (!j) return null;
+  const h = /^(\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?(Z|[+\-]\d{2}:\d{2})?$/.exec(String(heure || ""));
+  const heureComplete = h ? (h[1].length === 5 ? h[1] + ":00" : h[1]) : "23:59:59";
+  const decalage = h ? (h[2] || "+01:00") : "+01:00";
+  const d = new Date(j[1] + "T" + heureComplete + decalage);
+  return isNaN(d.getTime()) ? null : { date: d, avecHeure: !!h };
+}
+
+/** Prochaine échéance encore ouverte (la plus proche si le marché a plusieurs lots), ou null. */
+function uetedProchaineEcheance(avis, maintenant) {
+  const familles = ["tender", "request", "expressions"];
+  for (let f = 0; f < familles.length; f++) {
+    const jours = uetedListe(avis["deadline-receipt-" + familles[f] + "-date-lot"]);
+    if (!jours.length) continue;
+    const heures = uetedListe(avis["deadline-receipt-" + familles[f] + "-time-lot"]);
+    const alignees = heures.length === jours.length;
+    let prochaine = null;
+    jours.forEach(function (jour, i) {
+      const e = uetedEcheance(jour, alignees ? heures[i] : "");
+      if (e && e.date > maintenant && (!prochaine || e.date < prochaine.date)) prochaine = e;
+    });
+    return prochaine;
   }
-  Logger.log("=================================================");
+  return null;
+}
+
+/** Échéance au format de TOUS_AO, à l'heure de Douala : "05-03-2027 10:00" (ou sans heure). */
+function uetedFormaterEcheance(echeance) {
+  return Utilities.formatDate(echeance.date, "Africa/Douala", echeance.avecHeure ? "dd-MM-yyyy HH:mm" : "dd-MM-yyyy");
 }
 
 /**
- * Enchaîne le remplissage du tampon TED_UE puis la fusion vers TOUS_AO.
- * Prête à être appelée par un futur déclencheur quotidien (non installé ici).
+ * Montant en FCFA : le filtre « montant minimum » des clients lit tous les chiffres
+ * comme des FCFA. L'euro est converti à sa parité fixe ; toute autre devise donne
+ * « Non précisé » plutôt qu'un montant trompeur.
  */
-function uetedCollecteQuotidienne() {
-  uetedRemplirTampon();
-  uetedFusionnerVersTousAo();
+function uetedMontantFcfa(montant, devise) {
+  const n = Number(montant);
+  if (!isFinite(n) || n <= 0) return "Non précisé";
+  const code = String(uetedListe(devise)[0] || "").toUpperCase();
+  let fcfa;
+  if (code === "EUR") fcfa = Math.round(n * UETED_PARITE_EURO_FCFA);
+  else if (code === "XAF") fcfa = Math.round(n);
+  else return "Non précisé";
+  return String(fcfa).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " FCFA";
+}
+
+/** Noms des attributaires (sans répétition), ou "" si le marché n'a pas été attribué. */
+function uetedAttributaires(avis) {
+  const noms = avis["winner-name"];
+  if (!noms) return "";
+  let liste = noms;
+  if (typeof noms === "object" && !Array.isArray(noms)) {
+    liste = noms.fra || noms.eng || noms[Object.keys(noms)[0]];
+  }
+  return Array.from(new Set(uetedListe(liste))).join(", ").substring(0, 250);
+}
+
+/** Interroge l'API (une seule requête, lecture seule). Lève une erreur si la réponse est inexploitable. */
+function uetedLireAvisCameroun() {
+  const reponse = UrlFetchApp.fetch(UETED_ENDPOINT, {
+    method: "post",
+    contentType: "application/json",
+    payload: JSON.stringify({
+      query: "(buyer-country = CMR OR place-of-performance IN (CMR)) SORT BY publication-date DESC",
+      fields: UETED_CHAMPS_COLLECTE,
+      page: 1,
+      limit: 100,
+      scope: "ALL",
+      checkQuerySyntax: false,
+      paginationMode: "PAGE_NUMBER"
+    }),
+    muteHttpExceptions: true
+  });
+  if (reponse.getResponseCode() !== 200) throw new Error("API TED : HTTP " + reponse.getResponseCode());
+  const avis = JSON.parse(reponse.getContentText()).notices;
+  if (!Array.isArray(avis)) throw new Error("API TED : réponse sans liste d'avis");
+  return avis;
+}
+
+/**
+ * Trie les avis reçus. N'écrit rien.
+ * @return {Object} { marches: [{ id, ligne, dateLimite, lien, attribution }], ecartes: { motif: nombre } }
+ */
+function uetedPreparerMarches(avisBruts, maintenant) {
+  const limite = new Date(maintenant.getTime() - UETED_FENETRE_JOURS * 24 * 3600 * 1000);
+  const ecartes = {};
+  const ecarter = function (motif) { ecartes[motif] = (ecartes[motif] || 0) + 1; };
+  const vus = new Set();
+  const marches = [];
+
+  // La publication la plus récente d'un marché fait foi.
+  const jourPublication = function (a) { return String(a["publication-date"] || "").substring(0, 10); };
+  const tries = avisBruts.slice().sort(function (a, b) {
+    return jourPublication(b).localeCompare(jourPublication(a)) ||
+           String(b["publication-number"] || "").localeCompare(String(a["publication-number"] || ""));
+  });
+
+  tries.forEach(function (a) {
+    const numero = String(a["publication-number"] || "").trim();
+    const publieLe = jourPublication(a);
+    const publication = uetedEcheance(publieLe, "");
+    if (!numero || !publication || publication.date < limite) { ecarter("hors fenêtre"); return; }
+
+    const type = a["form-type"];
+    if (type !== "competition" && type !== "result") { ecarter("ni appel d'offres ni attribution"); return; }
+    const attribution = type === "result";
+
+    const id = "TED_" + (a["procedure-identifier"] || numero) + (attribution ? "_ATTR" : "");
+    if (vus.has(id)) { ecarter("publication plus ancienne du même marché"); return; }
+    vus.add(id);
+
+    if (uetedPays(a).length > UETED_PAYS_MAX) { ecarter("plus de " + UETED_PAYS_MAX + " pays"); return; }
+
+    let dateLimite = "N/A (Marché attribué)";
+    let montant, attributaires = "N/A";
+    if (attribution) {
+      if (publieLe < UETED_ATTRIBUTIONS_DEPUIS) { ecarter("attribution antérieure au démarrage"); return; }
+      attributaires = uetedAttributaires(a);
+      if (!attributaires) { ecarter("procédure sans attributaire"); return; }
+      montant = uetedMontantFcfa(a["total-value"], a["total-value-cur"]);
+    } else {
+      const echeance = uetedProchaineEcheance(a, maintenant);
+      if (!echeance) { ecarter("clos ou sans date limite"); return; }
+      dateLimite = uetedFormaterEcheance(echeance);
+      montant = uetedMontantFcfa(a["estimated-value-proc"], a["estimated-value-cur-proc"]);
+    }
+
+    const lien = uetedLienNotice(a);
+    const publieLeFr = uetedFormaterDateFr(publieLe);
+    marches.push({
+      id: id,
+      attribution: attribution,
+      dateLimite: dateLimite,
+      lien: lien,
+      ligne: [
+        id, numero,
+        Utilities.formatDate(maintenant, "Africa/Douala", "yyyy-MM-dd HH:mm"),
+        publieLeFr, "TED (UE)",
+        uetedExtraireTexte(a["notice-title"]).substring(0, 250),
+        uetedExtraireTexte(a["buyer-name"]),
+        "Nationale",
+        attribution ? "ATTRIBUTION" : (a["procedure-type"] === "open" ? "AONO" : "AUTRE"),
+        "Non précisé", montant,
+        attribution ? dateLimite : "'" + dateLimite,
+        lien, "", "NOUVEAU",
+        attribution ? "Attribution" : "Appel_Offres",
+        attributaires,
+        attribution ? montant : "N/A",
+        attribution ? publieLeFr : "N/A"
+      ]
+    });
+  });
+  return { marches: marches, ecartes: ecartes };
+}
+
+/** Valeur d'une cellule Date_Limite en texte comparable, que Sheets l'ait gardée en texte ou convertie en date. */
+function uetedTexteCelluleDate(valeur, fuseau) {
+  if (valeur instanceof Date) {
+    return Utilities.formatDate(valeur, fuseau, "dd-MM-yyyy HH:mm").replace(/ 00:00$/, "");
+  }
+  return String(valeur || "").replace(/^'/, "").trim();
+}
+
+/**
+ * Compare les marchés reçus aux lignes de TOUS_AO. N'écrit rien.
+ * @return {Object} { ajouts: [marché], corrections: [{ row, id, avant, dateLimite, lien }], inchanges }
+ */
+function uetedPlanifierEcritures(marches, donnees, fuseau) {
+  const lignesParId = new Map();
+  for (let i = 1; i < donnees.length; i++) {
+    const id = String(donnees[i][0] || "").trim();
+    if (id.indexOf("TED_") === 0 && !lignesParId.has(id)) lignesParId.set(id, i);
+  }
+  const plan = { ajouts: [], corrections: [], inchanges: 0 };
+  marches.forEach(function (m) {
+    if (!lignesParId.has(m.id)) { plan.ajouts.push(m); return; }
+    const i = lignesParId.get(m.id);
+    const avant = uetedTexteCelluleDate(donnees[i][11], fuseau);
+    if (m.attribution || avant === m.dateLimite) { plan.inchanges++; return; }
+    plan.corrections.push({
+      row: i + 1, id: m.id, avant: avant, dateLimite: m.dateLimite,
+      lien: m.lien || String(donnees[i][12] || "")
+    });
+  });
+  return plan;
+}
+
+/** Lit l'API et TOUS_AO, puis renvoie ce qu'il faudrait écrire. N'écrit rien. */
+function uetedConstruirePlan() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const feuille = ss.getSheetByName("TOUS_AO");
+  if (!feuille) throw new Error("Onglet TOUS_AO introuvable");
+  const avis = uetedLireAvisCameroun();
+  const prepares = uetedPreparerMarches(avis, new Date());
+  const plan = uetedPlanifierEcritures(prepares.marches, feuille.getDataRange().getValues(), ss.getSpreadsheetTimeZone());
+  plan.feuille = feuille;
+  plan.recus = avis.length;
+  plan.ecartes = prepares.ecartes;
+  return plan;
+}
+
+/** Journalise un plan d'écriture. */
+function uetedJournaliserPlan(plan) {
+  Logger.log("[TED] Avis reçus : " + plan.recus + " | à ajouter : " + plan.ajouts.length +
+             " | dates à corriger : " + plan.corrections.length + " | déjà à jour : " + plan.inchanges);
+  Object.keys(plan.ecartes).forEach(function (motif) {
+    Logger.log("[TED]   écartés, " + motif + " : " + plan.ecartes[motif]);
+  });
+  plan.ajouts.forEach(function (m) {
+    Logger.log("[TED]   + " + m.ligne[15] + " | " + m.ligne[1] + " | limite " + m.dateLimite + " | " +
+               m.ligne[10] + " | " + m.ligne[6] + " | " + m.ligne[5]);
+  });
+  plan.corrections.forEach(function (c) {
+    Logger.log("[TED]   ~ ligne " + c.row + " | " + c.id + " | " + c.avant + " -> " + c.dateLimite);
+  });
+}
+
+/** TEST À BLANC : montre ce que la collecte écrirait. Aucune écriture, aucun e-mail, aucun appel IA. */
+function uetedTesterCollecteABlanc() {
+  uetedJournaliserPlan(uetedConstruirePlan());
+  Logger.log("✅ Test à blanc terminé : rien n'a été écrit dans le classeur.");
+}
+
+/**
+ * Collecte réelle : ÉCRIT dans TOUS_AO (nouveaux marchés, dates limites corrigées).
+ * Dans la routine de nuit, ne démarre pas si celle-ci a déjà trop duré : les avis
+ * seront repris la nuit suivante. Une erreur remonte à appelerCollecteurSecurise(),
+ * qui la signale sans bloquer la suite.
+ * @param {Object} [metriques] métriques de session de la routine de nuit
+ */
+function uetedCollecteQuotidienne(metriques) {
+  if (metriques && metriques.debut) {
+    const ecoule = Date.now() - new Date(metriques.debut).getTime();
+    if (ecoule > UETED_DEPART_MAX_MS) {
+      Logger.log("[TED] Collecte reportée à la nuit suivante : " + Math.round(ecoule / 1000) + " s déjà écoulées.");
+      return;
+    }
+  }
+
+  const ecrire = function () {
+    const plan = uetedConstruirePlan();
+    uetedJournaliserPlan(plan);
+    plan.ajouts.forEach(function (m) { plan.feuille.appendRow(secNeutraliserLigne(m.ligne)); });
+    plan.corrections.forEach(function (c) {
+      // La ligne est relue juste avant l'écriture : si elle a bougé, on n'y touche pas.
+      if (String(plan.feuille.getRange(c.row, 1).getValue()).trim() !== c.id) {
+        Logger.log("[TED] Ligne " + c.row + " déplacée, correction ignorée : " + c.id);
+        return;
+      }
+      plan.feuille.getRange(c.row, 12, 1, 2).setValues([["'" + c.dateLimite, secNeutraliserFormule(c.lien)]]);
+    });
+    Logger.log("[TED] ✅ Collecte terminée.");
+  };
+
+  if (typeof verrouExecuter === "function") verrouExecuter("Collecte Union européenne", ecrire, { alerter: false });
+  else ecrire();
 }
