@@ -11,7 +11,6 @@ import {
   Mail,
   Globe,
   MapPin,
-  FileText,
   Sliders,
   Bell,
   CreditCard,
@@ -32,7 +31,6 @@ import {
 import {
   ClientProfile,
   User,
-  ClientPreferencesData,
   AdminClientAlertItem,
   AdminClientAuditItem,
   OFFICIAL_CAMEROON_REGIONS,
@@ -56,7 +54,7 @@ interface ClientDetailViewProps {
   onClientUpdated?: (client: ClientProfile) => void;
 }
 
-type TabKey = 'info' | 'ai' | 'users' | 'alerts' | 'cache-ia' | 'preferences' | 'billing' | 'audit';
+type TabKey = 'info' | 'ai' | 'users' | 'alerts' | 'cache-ia' | 'billing' | 'audit';
 
 export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   clientId,
@@ -138,18 +136,6 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   });
   const [creatingUser, setCreatingUser] = useState(false);
 
-  // Preferences Tab State
-  const [preferences, setPreferences] = useState<ClientPreferencesData>({
-    notifEmail: true,
-    notifWhatsApp: true,
-    notifInApp: true,
-    whatsappNumero: '',
-    frequenceDigest: 'QUOTIDIEN',
-    heurePreferee: '07:30',
-    langue: 'fr'
-  });
-  const [savingPrefs, setSavingPrefs] = useState(false);
-
   // IA Tab State
   const [aiGenerating, setAiGenerating] = useState(false);
 
@@ -159,7 +145,6 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
 
   useEffect(() => {
     if (activeTab === 'users') loadClientUsers();
-    if (activeTab === 'preferences') loadClientPreferences();
   }, [activeTab]);
 
   const loadClientDetail = async () => {
@@ -186,10 +171,6 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
 
         if (raw.utilisateurs && Array.isArray(raw.utilisateurs) && raw.utilisateurs.length > 0) {
           setUsers(raw.utilisateurs);
-        }
-
-        if (raw.preferences && typeof raw.preferences === 'object') {
-          setPreferences(prev => ({ ...prev, ...raw.preferences }));
         }
 
         // Normalize regions
@@ -258,17 +239,6 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
       toast.error('Erreur', err.message);
     } finally {
       setUsersLoading(false);
-    }
-  };
-
-  const loadClientPreferences = async () => {
-    try {
-      const res = await api.getAdminClientPreferences(clientId);
-      if (res.donnees) {
-        setPreferences(res.donnees);
-      }
-    } catch (err: any) {
-      // Keep default preferences if not yet saved in DB
     }
   };
 
@@ -511,27 +481,6 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
     }
   };
 
-  // Save Preferences Form
-  const handleSavePreferences = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!client) return;
-    setSavingPrefs(true);
-    try {
-      const res = await api.updateAdminClientPreferences({
-        idClient: client.idClient,
-        ...preferences
-      });
-      if (res.donnees) {
-        setPreferences(res.donnees);
-        toast.success('Préférences enregistrées', 'Les paramètres de notification ont été mis à jour.');
-      }
-    } catch (err: any) {
-      toast.error('Erreur', err.message);
-    } finally {
-      setSavingPrefs(false);
-    }
-  };
-
   // Helper for multi-select toggle
   const toggleArrayItem = (list: string[], item: string, setter: (val: string[]) => void) => {
     if (item === 'TOUTES') {
@@ -680,7 +629,6 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
               { key: 'users', label: 'Utilisateurs associés', icon: Users, badge: users.length },
               { key: 'alerts', label: 'Alertes & Historique', icon: Bell },
               { key: 'cache-ia', label: 'Cache des Évaluations', icon: Database },
-              { key: 'preferences', label: 'Préférences Notif.', icon: FileText },
               { key: 'billing', label: 'Abonnement & Factures', icon: CreditCard },
               { key: 'audit', label: 'Journal d’Audit', icon: History }
             ].map(tab => {
@@ -1128,104 +1076,6 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
           clientId={client.idClient}
           clientNom={client.nomEntreprise || client.nom}
         />
-      )}
-
-      {/* TAB 5: Préférences de notification */}
-      {activeTab === 'preferences' && (
-        <form onSubmit={handleSavePreferences} className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-6">
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Canaux & Préférences de Notification Client
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Feuille PREFERENCES_CLIENT synchronisée via API REST.
-              </p>
-            </div>
-            <button
-              type="submit"
-              disabled={savingPrefs}
-              className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all"
-            >
-              {savingPrefs ? 'Enregistrement...' : 'Enregistrer les canaux'}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <label className="flex items-center space-x-3 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={preferences.notifEmail}
-                onChange={e => setPreferences({ ...preferences, notifEmail: e.target.checked })}
-                className="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500"
-              />
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Alertes par Email</span>
-            </label>
-
-            <label className="flex items-center space-x-3 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={preferences.notifWhatsApp}
-                onChange={e => setPreferences({ ...preferences, notifWhatsApp: e.target.checked })}
-                className="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500"
-              />
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Alertes WhatsApp</span>
-            </label>
-
-            <label className="flex items-center space-x-3 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={preferences.notifInApp}
-                onChange={e => setPreferences({ ...preferences, notifInApp: e.target.checked })}
-                className="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500"
-              />
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Notifications In-App</span>
-            </label>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4 border-t border-slate-200 dark:border-slate-800">
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Numéro WhatsApp (+237...)
-              </label>
-              <input
-                type="text"
-                placeholder="+237 6..."
-                value={preferences.whatsappNumero || ''}
-                onChange={e => setPreferences({ ...preferences, whatsappNumero: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Fréquence du Digest
-              </label>
-              <select
-                value={preferences.frequenceDigest || 'QUOTIDIEN'}
-                onChange={e => setPreferences({ ...preferences, frequenceDigest: e.target.value as any })}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white"
-              >
-                <option value="INSTANTANE">Instantané</option>
-                <option value="QUOTIDIEN">Quotidien (Matin)</option>
-                <option value="HEBDO">Hebdomadaire</option>
-                <option value="MENSUEL">Mensuel</option>
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Heure préférée d'envoi
-              </label>
-              <input
-                type="time"
-                value={preferences.heurePreferee || '07:30'}
-                onChange={e => setPreferences({ ...preferences, heurePreferee: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white"
-              />
-            </div>
-          </div>
-        </form>
       )}
 
       {/* TAB 6: Abonnements & Factures (V1 Lecture Seule) */}

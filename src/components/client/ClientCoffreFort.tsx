@@ -64,6 +64,8 @@ export const ClientCoffreFort: React.FC = () => {
         <p className="text-xs text-slate-500 dark:text-slate-400">
           Statut des pièces administratives de votre coffre-fort. Le dépôt et le
           renouvellement des pièces sont assurés par l'équipe Market Advisor CM.
+          Pour transmettre une pièce manquante ou à renouveler, joignez-la en réponse à l'un
+          de vos e-mails d'alerte.
         </p>
       </div>
 

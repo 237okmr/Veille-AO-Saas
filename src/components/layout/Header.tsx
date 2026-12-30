@@ -50,7 +50,7 @@ export const Header: React.FC<HeaderProps> = ({
       case 'client-profile':
         return 'Profil entreprise & Critères';
       case 'client-preferences':
-        return 'Préférences de notification';
+        return 'Mes alertes par e-mail';
       case 'client-deadlines':
         return 'Calendrier des échéances';
       case 'client-account':

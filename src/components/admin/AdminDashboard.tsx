@@ -8,7 +8,6 @@ import {
   Bell,
   Cpu,
   Mail,
-  MessageSquare,
   ShieldCheck,
   Activity,
   Zap,
@@ -177,7 +176,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       </div>
 
       {/* Quotas & System Status Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Moteur de Pertinence Quota */}
         <div className="p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-3">
           <div className="flex items-center justify-between">
@@ -237,37 +236,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
           </div>
           <p className="text-[11px] text-slate-500">
             Distribution matinale des bulletins d'alertes personnalisés aux abonnés.
-          </p>
-        </div>
-
-        {/* WhatsApp Bot API Quota */}
-        <div className="p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <MessageSquare className="w-4 h-4 text-emerald-600" />
-              <h3 className="text-xs font-bold text-slate-900">Messages WhatsApp Bot</h3>
-            </div>
-            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">
-              NOMINAL
-            </span>
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex justify-between text-xs font-mono">
-              <span className="text-slate-500">Alertes WhatsApp :</span>
-              <span className="font-bold text-slate-900">
-                {stats?.quotas?.whatsappApi?.utilise ?? 45} / {stats?.quotas?.whatsappApi?.total ?? 500}
-              </span>
-            </div>
-            <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-              <div
-                className="bg-emerald-500 h-full rounded-full"
-                style={{ width: `${stats?.quotas?.whatsappApi?.pourcentage ?? 9}%` }}
-              />
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-500">
-            Canal d'alerte express réservé aux appels d'offres prioritaires (≥ 85%).
           </p>
         </div>
       </div>

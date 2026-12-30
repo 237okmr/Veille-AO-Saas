@@ -43,7 +43,7 @@ const TEXTES = {
   headerTitreSansNom: 'Bonjour, voici ce qui demande votre attention',
   headerDescription: 'Votre veille du jour, mise à jour à chaque collecte.',
   headerActionToutesAlertes: 'Consulter toutes les alertes',
-  headerVeilleActive: 'Veille active en temps réel',
+  headerVeilleActive: 'Collecte automatique, chaque nuit',
 
   kpiNonLues: 'Non lues',
   kpiNonLuesSousTexte: 'À examiner',

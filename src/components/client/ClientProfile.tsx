@@ -610,7 +610,7 @@ export const ClientProfile: React.FC = () => {
                 className="w-full accent-teal-600 mt-2"
               />
               <p className="text-[11px] text-slate-500 mt-1">
-                Seuls les avis avec une note de pertinence ≥ {seuilScore}/5 vous seront notifiés par email/WhatsApp.
+                Seuls les avis avec une note de pertinence ≥ {seuilScore}/5 vous seront envoyés par e-mail.
               </p>
             </div>
           </div>
