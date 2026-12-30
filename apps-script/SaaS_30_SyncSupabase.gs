@@ -19,8 +19,11 @@
  * Clés attendues dans Propriétés du script (Paramètres du projet) :
  *   SUPABASE_URL, SUPABASE_SERVICE_KEY
  *
- * Fonction à lancer manuellement pour tester : saasSyncSupabaseTout()
- * Pas encore appelée automatiquement : aucun déclencheur n'est créé ici.
+ * LOT NUIT2 (30/12/2026) : le déclencheur passe toujours toutes les 15 minutes, mais
+ * la copie n'a lieu que si le classeur a changé depuis la dernière copie réussie
+ * (ou si elle a plus de 6 h), et jamais entre 2 h et 3 h (routine de nuit).
+ * Lancée à la main, saasSyncSupabaseTout() copie toujours tout.
+ * Test sans copie ni écriture : saasTesterDecisionSyncSupabase()
  * ============================================================================
  */
 
@@ -201,8 +204,18 @@ function saasSupaConstruireLignesAlertesClient_(client, lignesParIdMatch) {
  * vers Supabase. Ne modifie JAMAIS le classeur. À lancer manuellement pour tester,
  * puis (après validation) à appeler en fin de collecte et en fin de passage Spark.
  */
-function saasSyncSupabaseTout() {
+function saasSyncSupabaseTout(evenement) {
   const debut = new Date().getTime();
+  const props = PropertiesService.getScriptProperties();
+  // Lue AVANT la copie : une modification faite pendant la copie sera reprise au passage suivant.
+  const modifie = saasSyncSupaDateModification_();
+
+  if (evenement && evenement.triggerUid) {
+    const decision = saasSyncSupaDecider_(debut, modifie, saasSyncSupaLireEtat_(props));
+    Logger.log('[SYNC] ' + decision.raison);
+    if (!decision.copier) return { ignoree: true, raison: decision.raison };
+  }
+
   const resultat = { avis: null, alertes: {}, dureeMs: 0 };
 
   const lignesAvis = saasSupaConstruireLignesAvis_();
@@ -216,12 +229,56 @@ function saasSyncSupabaseTout() {
   });
 
   resultat.dureeMs = new Date().getTime() - debut;
+
+  // Mémorisée seulement si tout est passé : sinon le passage suivant recommence.
+  const sansErreur = [resultat.avis].concat(Object.keys(resultat.alertes).map(function (id) { return resultat.alertes[id]; }))
+    .every(function (envoi) { return envoi.erreurs.length === 0; });
+  if (sansErreur) props.setProperty(SAAS_SYNC_SUPA_PROP_ETAT, JSON.stringify({ copie: debut, modifie: modifie }));
+
   Logger.log(JSON.stringify(resultat));
   return resultat;
 }
 
+const SAAS_SYNC_SUPA_PROP_ETAT = 'SYNC_SUPABASE_ETAT';
+const SAAS_SYNC_SUPA_COPIE_FORCEE_MS = 6 * 60 * 60 * 1000;
+const SAAS_SYNC_SUPA_HEURE_PAUSE = 2;   // de 2 h 00 à 2 h 59, heure de Douala
+
+/** Date (ms) de dernière modification du classeur ; 0 si Drive ne répond pas (la copie a alors lieu). */
+function saasSyncSupaDateModification_() {
+  try {
+    return DriveApp.getFileById(SpreadsheetApp.getActiveSpreadsheet().getId()).getLastUpdated().getTime();
+  } catch (e) {
+    Logger.log('[SYNC] Date de modification illisible : ' + e.message);
+    return 0;
+  }
+}
+
+function saasSyncSupaLireEtat_(props) {
+  try { return JSON.parse(props.getProperty(SAAS_SYNC_SUPA_PROP_ETAT)) || {}; } catch (e) { return {}; }
+}
+
+/** Décide si la copie doit avoir lieu. Aucune lecture ni écriture ici. */
+function saasSyncSupaDecider_(maintenant, modifie, etat) {
+  const heure = Number(Utilities.formatDate(new Date(maintenant), 'Africa/Douala', 'H'));
+  if (heure === SAAS_SYNC_SUPA_HEURE_PAUSE) return { copier: false, raison: 'Pause pendant la routine de nuit.' };
+  if (!etat.copie) return { copier: true, raison: 'Copie : aucune copie réussie mémorisée.' };
+  if (maintenant - etat.copie >= SAAS_SYNC_SUPA_COPIE_FORCEE_MS) return { copier: true, raison: 'Copie de sécurité (plus de 6 h).' };
+  if (!modifie || modifie !== etat.modifie) return { copier: true, raison: 'Copie : le classeur a changé.' };
+  return { copier: false, raison: 'Classeur inchangé : rien à copier.' };
+}
+
+/** Test sans copie ni écriture : affiche ce que ferait le déclencheur maintenant. */
+function saasTesterDecisionSyncSupabase() {
+  const maintenant = new Date().getTime();
+  const modifie = saasSyncSupaDateModification_();
+  const etat = saasSyncSupaLireEtat_(PropertiesService.getScriptProperties());
+  const enClair = function (ms) { return ms ? Utilities.formatDate(new Date(ms), 'Africa/Douala', 'dd/MM HH:mm:ss') : 'inconnue'; };
+  Logger.log('Classeur modifié : ' + enClair(modifie) + ' | version copiée : ' + enClair(etat.modifie) + ' | dernière copie : ' + enClair(etat.copie));
+  Logger.log('Décision : ' + saasSyncSupaDecider_(maintenant, modifie, etat).raison + ' (' + (new Date().getTime() - maintenant) + ' ms)');
+}
+
 /**
- * Déclencheur horaire (toutes les 15 min) pour saasSyncSupabaseTout.
+ * Déclencheur horaire (vérification toutes les 15 min) pour saasSyncSupabaseTout.
  * Installé le 28/12/2026 : sans lui, une décision/note client enregistrée dans
  * les Sheets n'est recopiée vers Supabase qu'au prochain lancement manuel, et
  * /api/client/alerts (lecture rapide Supabase) sert alors des données périmées.
