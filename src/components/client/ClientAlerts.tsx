@@ -233,7 +233,11 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
   const totalPages = Math.ceil(total / limit) || 1;
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
+    <div
+      className={`p-4 sm:p-6 space-y-6 max-w-7xl mx-auto transition-[margin] duration-200 ${
+        selectedAlert ? 'md:mr-[500px]' : ''
+      }`}
+    >
       {/* Top Header & Fast Counter Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -503,9 +507,7 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
         ))}
       </div>
 
-      {/* Alerts List + panneau de détail côte à côte sur PC/tablette */}
-      <div className="flex gap-4 items-start">
-      <div className="min-w-0 flex-1 space-y-6">
+      {/* Alerts List */}
       {loading ? (
         <div className="space-y-4 animate-pulse">
           {[1, 2, 3, 4].map((i) => (
@@ -702,9 +704,8 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
           </div>
         </div>
       )}
-      </div>
 
-      {/* Panneau de détail : à côté de la liste sur PC/tablette, plein écran sur mobile */}
+      {/* Panneau de détail : ancré en haut à droite sur PC/tablette, plein écran sur mobile */}
       {selectedAlert && (
         <AlertDetailModal
           alert={selectedAlert}
@@ -716,7 +717,6 @@ export const ClientAlerts: React.FC<ClientAlertsProps> = ({ onNavigate }) => {
           onNavigate={onNavigate}
         />
       )}
-      </div>
     </div>
   );
 };

@@ -9,8 +9,9 @@ interface SidePanelProps {
 
 /**
  * Panneau de détail : plein écran glissant du bas sur mobile (<768px), panneau
- * latéral fixe de 480px sur PC/tablette (sticky, à côté de la liste plutôt
- * qu'en recouvrement, pour que la liste reste utilisable derrière).
+ * latéral fixe de 480px sur PC/tablette, ancré à l'écran (indépendant du
+ * défilement de la liste) pour que son en-tête et sa barre d'action restent
+ * toujours visibles.
  */
 export const SidePanel: React.FC<SidePanelProps> = ({ onClose, header, footer, children }) => {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -34,7 +35,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({ onClose, header, footer, c
   return (
     <div
       ref={panelRef}
-      className={`fixed inset-0 z-50 md:static md:z-auto md:w-[480px] md:shrink-0 md:sticky md:top-4 md:self-start md:max-h-[calc(100vh-2rem)]
+      className={`fixed inset-0 z-50 md:inset-auto md:top-[4.5rem] md:bottom-4 md:right-4 md:w-[480px]
         bg-white border border-slate-200 md:rounded-2xl shadow-2xl flex flex-col overflow-hidden
         transition-transform duration-300 ease-out
         ${entered ? 'translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-x-full'}`}

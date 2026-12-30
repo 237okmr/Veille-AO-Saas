@@ -339,11 +339,11 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
   );
 
   const footer = (
-    <div className="p-4 flex flex-wrap items-center gap-1.5">
+    <div className="p-2 flex items-stretch gap-1">
       <button
         type="button"
         onClick={() => handleStateChange('NOUVEAU')}
-        className={`min-h-[44px] py-1.5 px-3 rounded-lg text-[0.8125rem] font-medium transition-colors cursor-pointer ${
+        className={`flex-1 min-w-0 min-h-[44px] flex items-center justify-center px-1 rounded-lg text-[0.75rem] font-medium whitespace-nowrap transition-colors cursor-pointer ${
           state === 'NOUVEAU'
             ? 'bg-slate-100 text-slate-900'
             : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -354,37 +354,37 @@ export const AlertDetailModal: React.FC<AlertDetailModalProps> = ({ alert, onClo
       <button
         type="button"
         onClick={() => handleStateChange('SAUVEGARDE')}
-        className={`min-h-[44px] flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[0.8125rem] font-medium transition-colors cursor-pointer ${
+        className={`flex-1 min-w-0 min-h-[44px] flex items-center justify-center gap-1 px-1 rounded-lg text-[0.75rem] font-medium whitespace-nowrap transition-colors cursor-pointer ${
           state === 'SAUVEGARDE'
             ? 'bg-amber-100 text-amber-700'
             : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
         }`}
       >
-        <Bookmark className="w-3.5 h-3.5" />
+        <Bookmark className="w-3.5 h-3.5 shrink-0" />
         <span>Sauvegarder</span>
       </button>
       <button
         type="button"
         onClick={() => handleStateChange('TRAITE')}
-        className={`min-h-[44px] flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[0.8125rem] font-medium transition-colors cursor-pointer ${
+        className={`flex-1 min-w-0 min-h-[44px] flex items-center justify-center gap-1 px-1 rounded-lg text-[0.75rem] font-medium whitespace-nowrap transition-colors cursor-pointer ${
           state === 'TRAITE'
             ? 'bg-emerald-100 text-emerald-700'
             : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
         }`}
       >
-        <CheckCircle className="w-3.5 h-3.5" />
+        <CheckCircle className="w-3.5 h-3.5 shrink-0" />
         <span>Traité</span>
       </button>
       <button
         type="button"
         onClick={() => handleStateChange('IGNORE')}
-        className={`min-h-[44px] flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[0.8125rem] font-medium transition-colors cursor-pointer ${
+        className={`flex-1 min-w-0 min-h-[44px] flex items-center justify-center gap-1 px-1 rounded-lg text-[0.75rem] font-medium whitespace-nowrap transition-colors cursor-pointer ${
           state === 'IGNORE'
             ? 'bg-slate-200 text-slate-800 font-bold'
             : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
         }`}
       >
-        <EyeOff className="w-3.5 h-3.5" />
+        <EyeOff className="w-3.5 h-3.5 shrink-0" />
         <span>Ignorer</span>
       </button>
     </div>

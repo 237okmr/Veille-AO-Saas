@@ -272,7 +272,7 @@ export const ClientAlertsTab: React.FC<ClientAlertsTabProps> = ({ clientId, clie
   };
 
   return (
-    <div className="space-y-6">
+    <div className={`space-y-6 transition-[margin] duration-200 ${selectedAlert ? 'md:mr-[500px]' : ''}`}>
       {/* Top Controls & Filter Bar */}
       <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -426,9 +426,6 @@ export const ClientAlertsTab: React.FC<ClientAlertsTabProps> = ({ clientId, clie
         </form>
       </div>
 
-      {/* Table + panneau de détail côte à côte sur PC/tablette */}
-      <div className="flex gap-4 items-start">
-      <div className="min-w-0 flex-1">
       {/* Alerts Table Container with Live Summary */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         {/* Results summary bar with aria-live and pagination indicator */}
@@ -571,9 +568,8 @@ export const ClientAlertsTab: React.FC<ClientAlertsTabProps> = ({ clientId, clie
           </div>
         </div>
       </div>
-      </div>
 
-      {/* Panneau de détail : à côté de la liste sur PC/tablette, plein écran sur mobile */}
+      {/* Panneau de détail : ancré en haut à droite sur PC/tablette, plein écran sur mobile */}
       {selectedAlert && (
         <SidePanel
           onClose={() => setSelectedAlert(null)}
@@ -694,7 +690,6 @@ export const ClientAlertsTab: React.FC<ClientAlertsTabProps> = ({ clientId, clie
             </div>
         </SidePanel>
       )}
-      </div>
     </div>
   );
 };
