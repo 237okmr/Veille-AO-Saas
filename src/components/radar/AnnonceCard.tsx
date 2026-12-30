@@ -35,6 +35,8 @@ export const AnnonceCard: React.FC<AnnonceCardProps> = ({ avis }) => {
       ? t('sourceBailleurs')
       : avis.source === 'ONU'
       ? t('sourceOnu')
+      : avis.source === 'UE'
+      ? t('sourceUe')
       : avis.source;
 
   // Libellé complet de la procédure
@@ -43,6 +45,8 @@ export const AnnonceCard: React.FC<AnnonceCardProps> = ({ avis }) => {
       ? t('procAONO')
       : avis.procedure === 'AMI'
       ? t('procAMI')
+      : avis.procedure === 'DC'
+      ? t('procDC')
       : t('procAOI');
 
   // Formatage du montant si renseigné

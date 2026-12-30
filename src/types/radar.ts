@@ -7,8 +7,8 @@ export interface AvisRadar {
   titre: string;
   autorite: string; // maître d'ouvrage
   region: string;
-  source: 'ARMP' | 'COLEPS' | 'BAILLEURS' | 'ONU';
-  procedure: 'AONO' | 'AMI' | 'AOI';
+  source: 'ARMP' | 'COLEPS' | 'BAILLEURS' | 'ONU' | 'UE';
+  procedure: 'AONO' | 'AMI' | 'AOI' | 'DC';
   montantFcfa: number | null;
   montantTexte?: string | null;
   dateLimiteIso: string;

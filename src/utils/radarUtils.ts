@@ -15,7 +15,7 @@ export function categoriePourSource(source: AvisRadar['source']): CategorieAvis 
 }
 
 /**
- * Déduit la source canonique ('ARMP' | 'COLEPS' | 'BAILLEURS' | 'ONU')
+ * Déduit la source canonique ('ARMP' | 'COLEPS' | 'BAILLEURS' | 'ONU' | 'UE')
  * selon des règles strictes à base de mots entiers et du type de source.
  */
 export function deduireSourceCanonique(
@@ -27,8 +27,12 @@ export function deduireSourceCanonique(
 
   // Mots entiers pour les agences de l'ONU
   const regexOnu = /\b(ONU|UN|UNDP|PNUD|UNICEF|OMS|WHO)\b/i;
+  // Avis de l'Union européenne : source « TED (UE) » (UE_TED.gs)
+  const regexUe = /\bTED\b/i;
   // Mot entier pour COLEPS
   const regexColeps = /\bCOLEPS\b/i;
+
+  if (regexUe.test(nom)) return 'UE';
 
   // (a) Regarde d'abord la propriété sourceType envoyée par l'API
   if (typeUpper) {
@@ -54,6 +58,29 @@ export function deduireSourceCanonique(
     return 'COLEPS';
   }
   return 'ARMP';
+}
+
+/**
+ * Déduit la procédure affichée. Un appel d'offres d'une source internationale n'est pas
+ * « national », même si la base le range sous AONO pour l'analyse.
+ */
+export function deduireProcedure(typeProcedure: string | null | undefined, source: AvisRadar['source']): AvisRadar['procedure'] {
+  const p = (typeProcedure || '').toUpperCase();
+  if (p.includes('AMI') || p.includes('ASMI')) return 'AMI';
+  if (p === 'DC' || p.includes('COTATION')) return 'DC';
+  if (p.includes('AOI') || p.includes('INTERNATIONAL') || categoriePourSource(source) === 'international') return 'AOI';
+  return 'AONO';
+}
+
+/**
+ * Le radar fait défiler les 5 premiers avis : place jusqu'à 2 avis internationaux parmi eux,
+ * sans inventer ni écarter aucun avis. L'ordre de récence est gardé dans chaque catégorie.
+ */
+export function ordonnerPourAccueil(avis: AvisRadar[]): AvisRadar[] {
+  const inter = avis.filter((a) => categoriePourSource(a.source) === 'international');
+  const nat = avis.filter((a) => categoriePourSource(a.source) === 'national');
+  const tete = [inter[0], nat[0], nat[1], inter[1], nat[2]].filter((a): a is AvisRadar => Boolean(a));
+  return [...tete, ...avis.filter((a) => !tete.includes(a))];
 }
 
 /**

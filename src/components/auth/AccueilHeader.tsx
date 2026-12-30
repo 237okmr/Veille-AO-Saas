@@ -32,11 +32,14 @@ export const AccueilHeader: React.FC<AccueilHeaderProps> = ({ onSelectConnexion 
           aria-label="Market Advisor CM, retour à l'accueil"
           className="rounded-champ focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-focus transition-opacity hover:opacity-90"
         >
-          <LogoMarketAdvisor taille="md" />
+          <LogoMarketAdvisor
+            taille="md"
+            className="max-sm:[&>div>span:first-child]:w-min max-sm:[&>div>span:last-child]:hidden"
+          />
         </a>
 
         {/* Right: Language Switcher & Login CTA */}
-        <div className="flex items-center gap-4 sm:gap-6">
+        <div className="flex items-center gap-3 sm:gap-6">
           {/* FR / EN Language Selector (min 44px tap target) */}
           <div
             className="rounded-champ border border-ligne p-0.5 flex items-center bg-surface shadow-2xs"
@@ -73,7 +76,7 @@ export const AccueilHeader: React.FC<AccueilHeaderProps> = ({ onSelectConnexion 
           <button
             type="button"
             onClick={onSelectConnexion}
-            className="text-teal font-semibold text-[0.875rem] underline hover:opacity-85 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-focus rounded-champ transition-opacity cursor-pointer"
+            className="whitespace-nowrap text-teal font-semibold text-[0.875rem] underline hover:opacity-85 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-focus rounded-champ transition-opacity cursor-pointer"
           >
             {t('navConnexion')}
           </button>

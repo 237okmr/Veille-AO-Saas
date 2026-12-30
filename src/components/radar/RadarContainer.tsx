@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { AvisRadar } from '../../types/radar';
-import { genererExemplesAvisRadar, deduireSourceCanonique } from '../../utils/radarUtils';
+import { genererExemplesAvisRadar, deduireSourceCanonique, deduireProcedure, ordonnerPourAccueil } from '../../utils/radarUtils';
 import { parserDateLimite, estExpiree, formaterTempsEcoule } from '../../utils/dates';
 import { RadarSvg } from './RadarSvg';
 import { AnnonceCard } from './AnnonceCard';
@@ -11,10 +11,13 @@ import { useLangue } from '../../context/LangueContext';
 
 interface RadarContainerProps {
   onSelectAvisProp?: (avis: AvisRadar) => void;
+  /** Appelé une fois avec les avis réels (jamais avec les exemples de repli). */
+  onAvisReels?: (avis: AvisRadar[]) => void;
 }
 
 export const RadarContainer: React.FC<RadarContainerProps> = ({
-  onSelectAvisProp
+  onSelectAvisProp,
+  onAvisReels
 }) => {
   const { t, langue } = useLangue();
   const shouldReduceMotion = useReducedMotion();
@@ -25,6 +28,7 @@ export const RadarContainer: React.FC<RadarContainerProps> = ({
   const [isSimulated, setIsSimulated] = useState<boolean>(true);
   const [isPerime, setIsPerime] = useState<boolean>(false);
   const [derniereSynchro, setDerniereSynchro] = useState<string | null>(null);
+  const [volume7j, setVolume7j] = useState<number>(0);
   const [isHoveredOrFocused, setIsHoveredOrFocused] = useState<boolean>(false);
 
   // État de pause global : survol/focus ou réduction de mouvement demandée
@@ -65,11 +69,6 @@ export const RadarContainer: React.FC<RadarContainerProps> = ({
             .map((item) => {
               const sourceCanonique = deduireSourceCanonique(item.sourceNom, item.sourceType);
 
-              let procCanonique: AvisRadar['procedure'] = 'AONO';
-              const procUpper = item.typeProcedure?.toUpperCase() || '';
-              if (procUpper.includes('AMI') || procUpper.includes('ASMI')) procCanonique = 'AMI';
-              else if (procUpper.includes('AOI') || procUpper.includes('INTERNATIONAL')) procCanonique = 'AOI';
-
               const isNumValide =
                 typeof item.montantEstime === 'number' &&
                 Number.isFinite(item.montantEstime) &&
@@ -89,7 +88,7 @@ export const RadarContainer: React.FC<RadarContainerProps> = ({
                 autorite: item.maitreOuvrage,
                 region: item.region || 'Cameroun',
                 source: sourceCanonique,
-                procedure: procCanonique,
+                procedure: deduireProcedure(item.typeProcedure, sourceCanonique),
                 montantFcfa,
                 montantTexte,
                 dateLimiteIso: item.dateLimite,
@@ -102,7 +101,10 @@ export const RadarContainer: React.FC<RadarContainerProps> = ({
             });
 
           if (avisValides.length > 0) {
-            setAvisList(avisValides);
+            const avisOrdonnes = ordonnerPourAccueil(avisValides);
+            setAvisList(avisOrdonnes);
+            onAvisReels?.(avisOrdonnes);
+            setVolume7j(Number(res.donnees.totalAvisAnalysesPeriode) || 0);
             setIsSimulated(false);
             setIsPerime(perime);
             setDerniereSynchro(dateSynchro);
@@ -144,6 +146,28 @@ export const RadarContainer: React.FC<RadarContainerProps> = ({
         }
       }}
     >
+      {/* Titre et légende (avis réels uniquement) */}
+      {!isChargement && !isSimulated && (
+        <div className="w-full flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+          <div>
+            <h2 className="font-titre font-bold text-[0.95rem] text-encre leading-snug">{t('radarTitre')}</h2>
+            {volume7j > 0 && !isPerime && (
+              <p className="text-xs text-discret">{t('radarVolume', { n: volume7j })}</p>
+            )}
+          </div>
+          <div className="flex items-center gap-4 text-xs text-discret">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[#0D9488]" aria-hidden="true" />
+              {t('filtreNational')}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[#0EA5E9]" aria-hidden="true" />
+              {t('filtreInternational')}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Grille responsive : Grand Radar + Carte d'annonce HUD */}
       <div className="w-full flex flex-col sm:flex-row items-center justify-center gap-6 lg:gap-8">
         {/* Grand Radar SVG Animé (Pendant le chargement : structure complète sans points) */}
