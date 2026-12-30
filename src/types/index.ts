@@ -576,13 +576,12 @@ export const FILTRE_PROCEDURES = [
   { code: 'AMI', label: "Manifestations d'intérêt (AMI)" }
 ] as const;
 
+// Choix du profil client : uniquement des codes que le matching reconnaît (normaliserProcedure).
 export const CAMEROON_PROCEDURES = [
-  { code: 'AON', label: "Appel d'Offres National (AON)" },
-  { code: 'AOO', label: "Appel d'Offres Ouvert (AOO)" },
-  { code: 'AOI', label: "Appel d'Offres International (AOI)" },
-  { code: 'DC', label: "Demande de Cotation (DC)" },
-  { code: 'ASMI', label: "Appel à Sollicitation de Manifestation d'Intérêt (ASMI)" },
-  { code: 'GG', label: "Gré à Gré (GG)" }
+  { code: 'AONO', label: "Appels d'offres", aide: 'Nationaux et internationaux' },
+  { code: 'DC', label: 'Demandes de cotation', aide: 'Consultations de petits montants' },
+  { code: 'AMI', label: "Manifestations d'intérêt", aide: 'Présélections et listes restreintes' },
+  { code: 'ATTRIBUTION', label: 'Marchés attribués', aide: 'Résultats, utiles pour la sous-traitance' }
 ] as const;
 
 

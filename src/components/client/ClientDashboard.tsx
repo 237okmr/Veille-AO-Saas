@@ -174,18 +174,18 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) 
     return new Intl.NumberFormat('fr-FR').format(val) + ' FCFA';
   };
 
-  // Calcul honnête et dynamique de la prochaine échéance
+  // Prochaine échéance : le premier marché ouvert non ignoré, dans la même liste triée que le calendrier
   const prochainDelai = useMemo(() => {
-    const d = parserDateLimite(stats?.prochaineEcheance);
-    if (!d || !stats?.prochaineEcheance) {
+    const prochaine = activeAlerts.find((a) => a.etat !== 'IGNORE' && (joursRestantsDouala(a.dateLimite) ?? -1) >= 0)?.dateLimite;
+    if (!prochaine) {
       return {
         valeur: TEXTES.kpiAucuneEcheance,
         sousTexte: undefined,
         ton: 'neutre' as const
       };
     }
-    const jr = joursRestantsDouala(stats.prochaineEcheance);
-    const dateStr = formaterDateDouala(stats.prochaineEcheance);
+    const jr = joursRestantsDouala(prochaine);
+    const dateStr = formaterDateDouala(prochaine);
     let sousTexte: string | undefined = undefined;
     if (jr !== null) {
       if (jr === 0) sousTexte = TEXTES.kpiAujourdhui;
@@ -198,7 +198,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({ onNavigate }) 
       sousTexte,
       ton: (jr !== null && jr <= 3 ? 'attention' : 'neutre') as 'attention' | 'neutre'
     };
-  }, [stats?.prochaineEcheance]);
+  }, [activeAlerts]);
 
   // Prénom de l'utilisateur extrait proprement
   const prenom = user?.nom ? user.nom.trim().split(/\s+/)[0] : '';

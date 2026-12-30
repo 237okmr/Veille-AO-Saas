@@ -4,6 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { comparerAlertes, correspondRegion } from './src/utils/alertesTri';
+import { parserDateLimite } from './src/utils/dates';
 import { lireOrigine } from './src/utils/sources';
 import { estAttribution, lireType, separerAlertes } from './src/utils/attributions';
 
@@ -1108,16 +1109,6 @@ function statsFiltrerParJours(alertes: any[], jours: number) {
   });
 }
 
-// Même règle que saasParserDateLimite (SaaS_11_Alerts.gs) : échéance valable jusqu'à 23:59:59.
-function statsParserDateLimite(dateLimiteStr: string): Date | null {
-  if (!dateLimiteStr) return null;
-  const s = String(dateLimiteStr).replace(/^['~]/, '').split(' ')[0];
-  const parts = s.split('-');
-  if (parts.length !== 3) return null;
-  const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), 23, 59, 59);
-  return isNaN(d.getTime()) ? null : d;
-}
-
 function statsMontantNumerique(montant: any): number {
   return Number(String(montant || '').replace(/[^\d]/g, '')) || 0;
 }
@@ -1141,7 +1132,7 @@ async function tryClientStatsDashboardFromSupabase(idClient: string, jours: numb
   let prochaineDate: Date | null = null;
   recentes.forEach((a: any) => {
     if (estAttribution(a)) return; // quelques attributions portent une date limite estimée, sans valeur
-    const d = statsParserDateLimite(a.dateLimite);
+    const d = parserDateLimite(a.dateLimite);
     if (!d || d < new Date()) return;
     if (!prochaineDate || d < prochaineDate) { prochaineDate = d; prochaineEcheance = a.dateLimite; }
   });

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { formaterDateDouala } from '../../utils/dates';
+import { lireAdresses, lireProcedures, lireRegions, selectionAEnregistrer } from '../../utils/profilCriteres';
 
 const toArrayHelper = (val: any): string[] => {
   if (!val) return [];
@@ -287,8 +288,8 @@ export const ClientProfile: React.FC = () => {
         setProfile(res.donnees);
         setNom(res.donnees.nom || '');
         setEmailDestinataire(res.donnees.emailDestinataire || '');
-        setRegions(toArrayHelper(res.donnees.regions));
-        setProcedures(toArrayHelper(res.donnees.procedures));
+        setRegions(lireRegions(res.donnees.regions));
+        setProcedures(lireProcedures(res.donnees.procedures));
         setMontantMinimum(Number(res.donnees.montantMinimum) || 0);
         setSeuilScore(Number(res.donnees.seuilScore) || 3);
         setPromptMetier(res.donnees.promptMetier || '');
@@ -318,18 +319,28 @@ export const ClientProfile: React.FC = () => {
 
   const handleSaveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Seuls les champs modifiés partent : le serveur n'accepte qu'une adresse, et refuserait donc
+    // tout le profil d'un client qui en a plusieurs.
+    const modifs: Partial<ClientProfileType> = {};
+    if (nom !== (profile?.nom || '')) modifs.nom = nom;
+    if (emailDestinataire !== (profile?.emailDestinataire || '')) modifs.emailDestinataire = emailDestinataire;
+    const nouvellesRegions = selectionAEnregistrer(profile?.regions, regions);
+    if (nouvellesRegions) modifs.regions = nouvellesRegions;
+    const nouvellesProcedures = selectionAEnregistrer(profile?.procedures, procedures);
+    if (nouvellesProcedures) modifs.procedures = nouvellesProcedures;
+    if (montantMinimum !== (Number(profile?.montantMinimum) || 0)) modifs.montantMinimum = montantMinimum;
+    if (seuilScore !== (Number(profile?.seuilScore) || 3)) modifs.seuilScore = seuilScore;
+    if (Object.keys(modifs).length === 0) {
+      toast.success('Profil à jour', 'Aucune modification à enregistrer.');
+      return;
+    }
+
     setSaving(true);
     try {
-      const res = await api.updateClientProfile({
-        nom,
-        emailDestinataire,
-        regions,
-        procedures,
-        montantMinimum,
-        seuilScore
-      });
+      const res = await api.updateClientProfile(modifs);
       if (res.donnees) {
-        setProfile(res.donnees);
+        // Le serveur ne renvoie que la liste des champs modifiés, pas le profil.
+        setProfile((prev) => (prev ? { ...prev, ...modifs } : prev));
         toast.success('Profil mis à jour', 'Les critères de veille ont été enregistrés avec succès.');
       }
     } catch (err: any) {
@@ -344,7 +355,7 @@ export const ClientProfile: React.FC = () => {
     try {
       const res = await api.updatePromptMetier(promptMetier);
       if (res.donnees) {
-        setProfile(res.donnees);
+        setProfile((prev) => (prev ? { ...prev, promptMetier } : prev));
         toast.success('Description métier enregistrée', 'Les critères de ciblage utiliseront cette description.');
       }
     } catch (err: any) {
@@ -359,7 +370,7 @@ export const ClientProfile: React.FC = () => {
     try {
       const res = await api.updateSiteWeb(siteWeb);
       if (res.donnees) {
-        setProfile(res.donnees);
+        setProfile((prev) => (prev ? { ...prev, siteWeb } : prev));
         toast.success('Site web enregistré');
       }
     } catch (err: any) {
@@ -411,7 +422,7 @@ export const ClientProfile: React.FC = () => {
     try {
       if (siteWeb !== (profile?.siteWeb || '')) {
         const resSite = await api.updateSiteWeb(siteWeb);
-        if (resSite.donnees) setProfile(resSite.donnees);
+        if (resSite.donnees) setProfile((prev) => (prev ? { ...prev, siteWeb } : prev));
       }
       const pdfBase64 = pdfFile ? await fileToBase64(pdfFile) : undefined;
       const res = await api.proposerDescriptionIA(pdfBase64, pdfFile?.name, pdfFile?.type);
@@ -557,13 +568,24 @@ export const ClientProfile: React.FC = () => {
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Email de réception des alertes AO
               </label>
-              <input
-                type="email"
-                required
-                value={emailDestinataire}
-                onChange={(e) => setEmailDestinataire(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/30 focus:border-teal-600 transition-colors"
-              />
+              {lireAdresses(profile?.emailDestinataire).length > 1 ? (
+                <div className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-100 text-slate-700">
+                  {lireAdresses(profile?.emailDestinataire).map((adresse) => (
+                    <p key={adresse} className="break-all">{adresse}</p>
+                  ))}
+                  <p className="text-[11px] text-slate-600 mt-1">
+                    Pour modifier cette liste, répondez à l’un de vos e-mails d’alerte.
+                  </p>
+                </div>
+              ) : (
+                <input
+                  type="email"
+                  required
+                  value={emailDestinataire}
+                  onChange={(e) => setEmailDestinataire(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/30 focus:border-teal-600 transition-colors"
+                />
+              )}
             </div>
           </div>
 
@@ -587,7 +609,7 @@ export const ClientProfile: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 mt-1">
-                Les marchés inférieurs à ce montant recevront une pondération réduite.
+                Les marchés dont le montant annoncé est inférieur ne vous seront pas proposés.
               </p>
             </div>
 
@@ -624,9 +646,11 @@ export const ClientProfile: React.FC = () => {
               <span>Régions d'intervention ciblées au Cameroun</span>
             </div>
             <span className="text-xs font-semibold text-teal-700">
-              {regions.length} / {CAMEROON_REGIONS.length} sélectionnée(s)
+              {regions.length === 0 ? 'Toutes les régions' : `${regions.length} / ${CAMEROON_REGIONS.length} sélectionnée(s)`}
             </span>
           </div>
+
+          <p className="text-xs text-slate-600">Sans sélection, vous recevez les avis de toutes les régions.</p>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
             {CAMEROON_REGIONS.map((r) => {
@@ -655,14 +679,16 @@ export const ClientProfile: React.FC = () => {
           <div className="flex items-center justify-between pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <FileText className="w-4 h-4 text-teal-700" />
-              <span>Procédures de passation acceptées</span>
+              <span>Types d’avis à recevoir</span>
             </div>
             <span className="text-xs font-semibold text-teal-700">
-              {procedures.length} type(s)
+              {procedures.length === 0 ? 'Tous les types' : `${procedures.length} type(s)`}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+          <p className="text-xs text-slate-600">Sans sélection, vous recevez tous les types d’avis.</p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {CAMEROON_PROCEDURES.map((p) => {
               const checked = procedures.includes(p.code);
               return (
@@ -677,8 +703,8 @@ export const ClientProfile: React.FC = () => {
                   }`}
                 >
                   <div className="space-y-0.5">
-                    <span className="font-bold text-slate-900">{p.code}</span>
-                    <p className="text-[11px] text-slate-500 line-clamp-1">{p.label}</p>
+                    <span className="font-bold text-slate-900">{p.label}</span>
+                    <p className="text-[11px] text-slate-500">{p.aide}</p>
                   </div>
                   {checked && <Check className="w-4 h-4 text-teal-700 shrink-0 ml-2" />}
                 </button>

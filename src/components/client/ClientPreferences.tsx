@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
+import { lireAdresses } from '../../utils/profilCriteres';
 import { Mail, Clock, Gauge, ListOrdered, Bell, ArrowRight } from 'lucide-react';
 
 interface ClientPreferencesProps {
@@ -45,11 +46,12 @@ export const ClientPreferences: React.FC<ClientPreferencesProps> = ({ onNavigate
     );
   }
 
+  const adresses = lireAdresses(email);
   const lignes = [
     {
       icone: Mail,
-      titre: 'Adresse de réception',
-      texte: email ? <span className="font-semibold break-all">{email}</span> : 'Indiquée dans votre profil entreprise.'
+      titre: adresses.length > 1 ? 'Adresses de réception' : 'Adresse de réception',
+      texte: email ? <span className="font-semibold break-words">{adresses.join(', ')}</span> : 'Indiquée dans votre profil entreprise.'
     },
     {
       icone: Clock,
@@ -93,7 +95,7 @@ export const ClientPreferences: React.FC<ClientPreferencesProps> = ({ onNavigate
             onClick={() => onNavigate('client-profile')}
             className="inline-flex items-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors cursor-pointer"
           >
-            Modifier l’adresse ou la note minimale
+            {adresses.length > 1 ? 'Modifier la note minimale' : 'Modifier l’adresse ou la note minimale'}
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>

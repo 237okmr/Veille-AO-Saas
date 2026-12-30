@@ -7,6 +7,7 @@ import assert from 'node:assert';
 import { comparerAlertes, correspondRegion } from './alertesTri';
 import { filtrerParOrigine, libelleSource, lireOrigine, origineSource } from './sources';
 import { estAttribution, lireType, separerAlertes } from './attributions';
+import { lireAdresses, lireProcedures, lireRegions, selectionAEnregistrer } from './profilCriteres';
 import { formaterScore, niveauScore, scoreEnPourcentage } from './score';
 
 const al = (id: string, score: number, dateMatch: string, dateLimite: string) => ({ id, score, dateMatch, dateLimite });
@@ -88,4 +89,17 @@ assert.deepStrictEqual(ouverts.origines, { toutes: 2, national: 1, international
 assert.deepStrictEqual(ouverts.alertes, [mixte[1]]);
 assert.strictEqual(separerAlertes(mixte, null, null).alertes.length, 3, 'sans filtre : rien ne disparaît');
 
-console.log('alertesTri.ts, sources.ts, attributions.ts et score.ts : tous les tests passent');
+// Profil client : valeurs réellement présentes dans CLIENTS au 30/12/2026
+assert.deepStrictEqual(lireProcedures(['AON', 'DC', 'AOO', 'ASMI', 'AOI', 'GG']), ['AONO', 'DC', 'AMI']);
+assert.deepStrictEqual(lireProcedures(['TOUS']), []);
+assert.deepStrictEqual(lireProcedures(undefined), []);
+assert.deepStrictEqual(lireRegions('CENTRE, Extrême-Nord'), ['Centre', 'Extrême-Nord']);
+assert.deepStrictEqual(lireRegions('TOUTES'), []);
+assert.strictEqual(selectionAEnregistrer(['TOUS'], []), undefined, 'TOUS inchangé : rien à envoyer');
+assert.deepStrictEqual(selectionAEnregistrer(['TOUS'], ['AMI']), ['AMI'], 'TOUS ne reste pas à côté du choix');
+assert.deepStrictEqual(selectionAEnregistrer(['AON', 'DC'], ['AONO', 'DC']), ['AONO', 'DC'], 'ancien code réparé');
+assert.strictEqual(selectionAEnregistrer(['DC', 'AONO'], ['AONO', 'DC']), undefined);
+assert.deepStrictEqual(selectionAEnregistrer(['DC'], []), ['TOUTES']);
+assert.deepStrictEqual(lireAdresses('a@x.fr, b@y.fr;c@z.fr'), ['a@x.fr', 'b@y.fr', 'c@z.fr']);
+
+console.log('alertesTri.ts, sources.ts, attributions.ts, profilCriteres.ts et score.ts : tous les tests passent');
