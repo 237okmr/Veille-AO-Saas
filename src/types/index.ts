@@ -228,6 +228,7 @@ export interface TenderAlert {
   lu: boolean;
   noteClient?: string;
   lienDAO?: string;
+  lienDetail?: string;
   secteur?: string;
   decision?: 'GO' | 'NOGO' | 'EN_ATTENTE';
   decisionJustification?: string;

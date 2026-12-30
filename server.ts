@@ -1371,6 +1371,86 @@ app.get('/api/client/alerts/count', async (req: Request, res: Response) => {
   return res.status(apiResponse.code || 200).json(apiResponse);
 });
 
+// Portail ARMP dont la page Lien_DAO renvoie une erreur serveur connue : son HTML contient
+// quand même un <iframe> pointant vers le vrai PDF. Même logique que
+// saasParseurRpaoTelechargerBlobPdf_ (apps-script/SaaS_34_ParseurRPAO.gs), côté Node, pour que
+// le bouton "Télécharger le DAO" du client fonctionne au lieu de tomber sur cette erreur.
+const DAO_PROXY_HOTE_AUTORISE = 'pridesoft.armp.cm';
+
+async function telechargerDaoArmp_(url: string): Promise<{ ok: true; buffer: Buffer; typeContenu: string } | { ok: false; erreur: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const reponse = await fetch(url, { redirect: 'follow', signal: controller.signal });
+    if (!reponse.ok) {
+      return { ok: false, erreur: `HTTP ${reponse.status} sur le lien DAO.` };
+    }
+    const typeContenu = (reponse.headers.get('content-type') || '').toLowerCase();
+    const corps = Buffer.from(await reponse.arrayBuffer());
+    if (typeContenu.includes('pdf')) {
+      return { ok: true, buffer: corps, typeContenu: 'application/pdf' };
+    }
+
+    const html = corps.toString('utf-8');
+    const correspondance = html.match(/<iframe[^>]+src=["']([^"']+\.pdf)["']/i);
+    if (!correspondance) {
+      return { ok: false, erreur: `Le contenu récupéré n'est pas un PDF (type reçu : ${typeContenu || 'inconnu'}).` };
+    }
+
+    const urlSecours = encodeURI(correspondance[1].replace(/&amp;/g, '&'));
+    const reponseSecours = await fetch(urlSecours, { redirect: 'follow', signal: controller.signal });
+    if (!reponseSecours.ok) {
+      return { ok: false, erreur: `HTTP ${reponseSecours.status} sur le PDF de secours.` };
+    }
+    const typeSecours = (reponseSecours.headers.get('content-type') || '').toLowerCase();
+    const corpsSecours = Buffer.from(await reponseSecours.arrayBuffer());
+    if (!typeSecours.includes('pdf')) {
+      return { ok: false, erreur: `Le PDF de secours n'est pas non plus un PDF (type reçu : ${typeSecours || 'inconnu'}).` };
+    }
+    return { ok: true, buffer: corpsSecours, typeContenu: 'application/pdf' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Relais du DAO ARMP pour le client : n'accepte que des adresses pridesoft.armp.cm (aucune autre
+// adresse ne peut transiter par ce relais) afin d'éviter tout détournement en proxy ouvert.
+app.get('/api/client/dao-proxy', async (req: Request, res: Response) => {
+  const idClient = await resoudreClient(req);
+  if (!idClient) {
+    return res.status(401).json({ succes: false, code: 401, message: 'Authentification requise.', donnees: null, timestamp: new Date().toISOString() });
+  }
+
+  let urlValidee: URL;
+  try {
+    urlValidee = new URL(String(req.query.url || ''));
+  } catch {
+    return res.status(400).json({ succes: false, code: 400, message: 'Adresse invalide.', donnees: null, timestamp: new Date().toISOString() });
+  }
+  if ((urlValidee.protocol !== 'http:' && urlValidee.protocol !== 'https:') || urlValidee.hostname.toLowerCase() !== DAO_PROXY_HOTE_AUTORISE) {
+    return res.status(400).json({ succes: false, code: 400, message: 'Seules les adresses du portail ARMP (pridesoft.armp.cm) sont acceptées.', donnees: null, timestamp: new Date().toISOString() });
+  }
+
+  try {
+    const resultat = await telechargerDaoArmp_(urlValidee.toString());
+    if (!resultat.ok) {
+      return res.status(502).json({ succes: false, code: 502, message: resultat.erreur, donnees: null, timestamp: new Date().toISOString() });
+    }
+    res.setHeader('Content-Type', resultat.typeContenu);
+    res.setHeader('Content-Disposition', 'inline; filename="dao-armp.pdf"');
+    return res.send(resultat.buffer);
+  } catch (err: any) {
+    const isTimeout = err.name === 'AbortError';
+    return res.status(isTimeout ? 504 : 502).json({
+      succes: false,
+      code: isTimeout ? 504 : 502,
+      message: isTimeout ? 'Délai d’attente dépassé lors de la récupération du DAO.' : `Erreur de récupération du DAO : ${err.message || 'échec réseau'}`,
+      donnees: null,
+      timestamp: new Date().toISOString()
+    });
+  }
+});
+
 // Proxy router for all other /api/* requests
 app.all('/api/*', async (req: Request, res: Response) => {
   const rawSubPath = req.path.replace(/^\/api/, '');

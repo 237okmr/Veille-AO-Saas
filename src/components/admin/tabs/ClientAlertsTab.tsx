@@ -15,7 +15,7 @@ import { api } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { exportAlertsToCsv } from '../../../utils/exportCsv';
 import { formaterDateDouala, formaterDateHeureDouala } from '../../../utils/dates';
-import { lienSur } from '../../../utils/liensSurs';
+import { lienSur, lienDaoPourAffichage } from '../../../utils/liensSurs';
 
 interface ClientAlertsTabProps {
   clientId: string;
@@ -659,10 +659,24 @@ export const ClientAlertsTab: React.FC<ClientAlertsTabProps> = ({ clientId, clie
               {/* Action Links */}
               <div className="flex items-center space-x-3 pt-3 border-t border-slate-200">
                 {(() => {
-                  const lienDaoSur = lienSur(selectedAlert.lienDAO);
-                  return lienDaoSur ? (
+                  const lienDetailSur = lienSur(selectedAlert.lienDetail);
+                  return lienDetailSur ? (
                     <a
-                      href={lienDaoSur}
+                      href={lienDetailSur}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-center font-bold text-xs flex items-center justify-center space-x-1.5"
+                    >
+                      <span>Voir l'annonce</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  ) : null;
+                })()}
+                {(() => {
+                  const lienDaoAffiche = lienDaoPourAffichage(selectedAlert.lienDAO);
+                  return lienDaoAffiche ? (
+                    <a
+                      href={lienDaoAffiche}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-center font-bold text-xs flex items-center justify-center space-x-1.5"

@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert';
-import { lienSur, lienSurAvecHttps } from './liensSurs';
+import { lienSur, lienSurAvecHttps, lienDaoPourAffichage } from './liensSurs';
 
 console.log('Exécution des tests unitaires pour liensSurs.ts...');
 
@@ -124,6 +124,25 @@ assert.strictEqual(
   lienSurAvecHttps(undefined),
   null,
   'lienSurAvecHttps avec undefined doit renvoyer null'
+);
+
+// 9. Tests de lienDaoPourAffichage
+assert.strictEqual(
+  lienDaoPourAffichage('http://pridesoft.armp.cm//0903_dao_dl?type_publication=AONO&id_publication=2'),
+  '/api/client/dao-proxy?url=' + encodeURIComponent('http://pridesoft.armp.cm//0903_dao_dl?type_publication=AONO&id_publication=2'),
+  'Un lien pridesoft.armp.cm doit être redirigé vers le relais /api/client/dao-proxy'
+);
+assert.strictEqual(
+  lienDaoPourAffichage('https://exemple.cm/dossier.pdf'),
+  'https://exemple.cm/dossier.pdf',
+  'Un lien hors pridesoft.armp.cm doit être renvoyé tel quel'
+);
+assert.strictEqual(lienDaoPourAffichage(''), null, 'lienDaoPourAffichage avec chaîne vide doit renvoyer null');
+assert.strictEqual(lienDaoPourAffichage(null), null, 'lienDaoPourAffichage avec null doit renvoyer null');
+assert.strictEqual(
+  lienDaoPourAffichage('javascript:alert(1)'),
+  null,
+  'lienDaoPourAffichage avec javascript: doit renvoyer null'
 );
 
 console.log('liensSurs.ts : tous les tests passent');

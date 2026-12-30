@@ -50,6 +50,29 @@ export function lienSur(valeur: unknown): string | null {
   return texteNettoye;
 }
 
+// Portail ARMP dont la page Lien_DAO renvoie une erreur serveur connue (voir
+// apps-script/SaaS_34_ParseurRPAO.gs) : on fait passer ces liens par le relais
+// server.ts (/api/client/dao-proxy) qui récupère le vrai PDF à la place du client.
+const HOTE_DAO_PROXY = 'pridesoft.armp.cm';
+
+/**
+ * Comme lienSur, mais fait passer les liens du portail pridesoft.armp.cm par le
+ * relais server.ts (leur page renvoie sinon une erreur serveur connue côté ARMP).
+ */
+export function lienDaoPourAffichage(valeur: unknown): string | null {
+  const sur = lienSur(valeur);
+  if (!sur) return null;
+  try {
+    const hote = new URL(sur).hostname.toLowerCase();
+    if (hote === HOTE_DAO_PROXY) {
+      return `/api/client/dao-proxy?url=${encodeURIComponent(sur)}`;
+    }
+  } catch {
+    return null;
+  }
+  return sur;
+}
+
 /**
  * Si la valeur est une chaîne sans schéma (« xxx: »), ajoute « https:// » puis applique lienSur.
  * Si un autre schéma est présent (javascript:, data:, ftp:, etc.), retourne null.
