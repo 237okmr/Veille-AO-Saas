@@ -1,27 +1,52 @@
-import React, { useState, useRef } from 'react';
-import { AvisRadar } from '../../types/radar';
-import { joursRestantsDouala } from '../../utils/dates';
+import React, { useEffect, useState, useRef } from 'react';
+import { useLangue } from '../../context/LangueContext';
+import { api } from '../../services/api';
+import { choisirExemple, DonneesAccueil, MetierAccueil } from '../../utils/accueilAvis';
 import { RadarContainer } from '../radar/RadarContainer';
 import { AccueilHeader } from './AccueilHeader';
+import { AvisParMetier, EtatAccueil, LIBELLES_METIER } from './AvisParMetier';
 import { HeroSection } from './HeroSection';
 import { ModalExempleAlerte } from './ModalExempleAlerte';
 import { VoletDroit, OngletActif } from './VoletDroit';
 
 export const AuthPage: React.FC = () => {
+  const { t } = useLangue();
+
   // État onglet actif partagé ('pilote' | 'connexion') - Défaut : 'pilote' pour conversion
   const [ongletActif, setOngletActif] = useState<OngletActif>('pilote');
 
-  // Exemple d'alerte : construit sur un avis réel et ouvert du radar, jamais sur un avis inventé
-  const [avisExemple, setAvisExemple] = useState<AvisRadar | null>(null);
+  // Avis réels ouverts, par métier et par source
+  const [donnees, setDonnees] = useState<DonneesAccueil | null>(null);
+  const [etat, setEtat] = useState<EtatAccueil>('chargement');
+
+  useEffect(() => {
+    let actif = true;
+    api.getPublicAccueil()
+      .then((res) => {
+        if (!actif) return;
+        setDonnees(res.donnees || null);
+        setEtat(res.donnees ? 'pret' : 'indisponible');
+      })
+      .catch(() => { if (actif) setEtat('indisponible'); });
+    return () => { actif = false; };
+  }, []);
+
   const [exempleOuvert, setExempleOuvert] = useState(false);
+
+  // Métier choisi dans la liste d'avis : il préremplit aussi le secteur du formulaire
+  const [metier, setMetier] = useState<MetierAccueil>('TOUS');
+
+  // Exemple d'alerte : un avis réel et ouvert du métier choisi, jamais un avis inventé
+  const exemple = donnees ? choisirExemple(donnees, metier) : null;
 
   const firstInputRef = useRef<HTMLInputElement>(null);
 
   const handleCtaPilote = () => {
     setOngletActif('pilote');
-    // Focus sur le premier champ après bascule d'onglet
+    // Après bascule d'onglet : montre le haut du formulaire (conditions comprises), puis active le premier champ
     setTimeout(() => {
-      firstInputRef.current?.focus();
+      document.getElementById('acces-pilote')?.scrollIntoView({ block: 'start' });
+      firstInputRef.current?.focus({ preventScroll: true });
     }, 50);
   };
 
@@ -29,11 +54,6 @@ export const AuthPage: React.FC = () => {
     setOngletActif('connexion');
     // Sur téléphone le formulaire est plus bas : le focus l'amène à l'écran
     setTimeout(() => document.getElementById('tab-connexion')?.focus(), 50);
-  };
-
-  const handleAvisReels = (avis: AvisRadar[]) => {
-    const aTemps = avis.filter((a) => (joursRestantsDouala(a.dateLimiteIso) ?? 0) >= 3);
-    setAvisExemple(aTemps.find((a) => a.montantFcfa !== null) || aTemps[0] || null);
   };
 
   return (
@@ -44,42 +64,53 @@ export const AuthPage: React.FC = () => {
       {/* 2. Grille responsive et fluide sans blocage vertical */}
       <main className="flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 lg:py-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 xl:gap-12 items-start">
         {/* ==================================================================== */}
-        {/* COLONNE GAUCHE (7 colonnes lg) : Présentation & Radar                */}
+        {/* COLONNE GAUCHE (7 colonnes lg) : Promesse et avis ouverts            */}
         {/* ==================================================================== */}
         <section
-          aria-label="Présentation et Radar des opportunités"
+          aria-label={t('zoneAvis')}
           className="lg:col-span-7 flex flex-col space-y-6 w-full"
         >
-          {/* Promesse, boutons, 3 étapes et sources */}
+          {/* Promesse et boutons */}
           <HeroSection
             onCtaPilote={handleCtaPilote}
-            onOpenExempleAlerte={avisExemple ? () => setExempleOuvert(true) : undefined}
           />
 
-          {/* Radar des marchés animé et carte HUD */}
-          <div className="w-full pt-2">
-            <RadarContainer onAvisReels={handleAvisReels} />
-          </div>
+          {/* Choix du métier, avis réels et chiffres par source */}
+          <AvisParMetier
+            donnees={donnees}
+            etat={etat}
+            metier={metier}
+            onMetier={setMetier}
+            onOpenExempleAlerte={exemple ? () => setExempleOuvert(true) : undefined}
+            metierExemple={exemple && exemple.metier !== 'TOUS' ? t(LIBELLES_METIER[exemple.metier]) : undefined}
+          />
         </section>
 
         {/* ==================================================================== */}
         {/* COLONNE DROITE (5 colonnes lg) : Espace utilisateur et pilote        */}
         {/* ==================================================================== */}
         <section
-          aria-label="Espace utilisateur et accès pilote"
+          aria-label={t('zoneAcces')}
           className="lg:col-span-5 w-full lg:pl-6 lg:border-l border-ligne flex flex-col"
         >
           <VoletDroit
             ongletActif={ongletActif}
             onSelectOnglet={setOngletActif}
             firstInputRef={firstInputRef}
+            secteurPropose={metier === 'TOUS' ? '' : metier}
           />
+        </section>
+
+        {/* Radar des échéances, sous les avis et le formulaire */}
+        <section aria-label={t('radarTitre')} className="lg:col-span-12 w-full pt-8 lg:pt-10 border-t border-ligne">
+          <RadarContainer />
         </section>
       </main>
 
-      {exempleOuvert && avisExemple && (
+      {exempleOuvert && exemple && (
         <ModalExempleAlerte
-          avis={avisExemple}
+          avis={exemple.avis}
+          metier={exemple.metier === 'TOUS' ? undefined : t(LIBELLES_METIER[exemple.metier])}
           onClose={() => setExempleOuvert(false)}
           onCtaPilote={() => {
             setExempleOuvert(false);

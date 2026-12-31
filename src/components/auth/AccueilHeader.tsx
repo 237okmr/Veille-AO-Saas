@@ -29,7 +29,7 @@ export const AccueilHeader: React.FC<AccueilHeaderProps> = ({ onSelectConnexion 
         {/* Left: Brand Identity Link */}
         <a
           href="/"
-          aria-label="Market Advisor CM, retour à l'accueil"
+          aria-label={t('navAccueil')}
           className="rounded-champ focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-focus transition-opacity hover:opacity-90"
         >
           <LogoMarketAdvisor
@@ -44,7 +44,7 @@ export const AccueilHeader: React.FC<AccueilHeaderProps> = ({ onSelectConnexion 
           <div
             className="rounded-champ border border-ligne p-0.5 flex items-center bg-surface shadow-2xs"
             role="group"
-            aria-label="Sélecteur de langue"
+            aria-label={t('navLangue')}
           >
             <button
               type="button"

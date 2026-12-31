@@ -55,7 +55,7 @@ export const RadarSvg: React.FC<RadarSvgProps> = ({
         <svg
           viewBox="0 0 540 540"
           className="relative z-10 block select-none overflow-visible w-full h-full"
-          aria-label="Radar des avis de marchés publics"
+          aria-label={t('radarTitre')}
           role="region"
         >
           {/* ================================================================ */}

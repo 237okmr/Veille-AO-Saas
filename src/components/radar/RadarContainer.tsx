@@ -11,13 +11,10 @@ import { useLangue } from '../../context/LangueContext';
 
 interface RadarContainerProps {
   onSelectAvisProp?: (avis: AvisRadar) => void;
-  /** Appelé une fois avec les avis réels (jamais avec les exemples de repli). */
-  onAvisReels?: (avis: AvisRadar[]) => void;
 }
 
 export const RadarContainer: React.FC<RadarContainerProps> = ({
-  onSelectAvisProp,
-  onAvisReels
+  onSelectAvisProp
 }) => {
   const { t, langue } = useLangue();
   const shouldReduceMotion = useReducedMotion();
@@ -103,7 +100,6 @@ export const RadarContainer: React.FC<RadarContainerProps> = ({
           if (avisValides.length > 0) {
             const avisOrdonnes = ordonnerPourAccueil(avisValides);
             setAvisList(avisOrdonnes);
-            onAvisReels?.(avisOrdonnes);
             setVolume7j(Number(res.donnees.totalAvisAnalysesPeriode) || 0);
             setIsSimulated(false);
             setIsPerime(perime);
@@ -150,9 +146,10 @@ export const RadarContainer: React.FC<RadarContainerProps> = ({
       {!isChargement && !isSimulated && (
         <div className="w-full flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
           <div>
-            <h2 className="font-titre font-bold text-[0.95rem] text-encre leading-snug">{t('radarTitre')}</h2>
+            <h2 className="font-titre font-bold text-lg sm:text-xl text-encre leading-snug">{t('radarTitre')}</h2>
+            <p className="mt-1 text-sm text-discret leading-relaxed">{t('radarExplication')}</p>
             {volume7j > 0 && !isPerime && (
-              <p className="text-xs text-discret">{t('radarVolume', { n: volume7j })}</p>
+              <p className="mt-1 text-xs text-discret">{t('radarVolume', { n: volume7j })}</p>
             )}
           </div>
           <div className="flex items-center gap-4 text-xs text-discret">
@@ -184,7 +181,7 @@ export const RadarContainer: React.FC<RadarContainerProps> = ({
           {isChargement ? (
             <div
               aria-busy="true"
-              aria-label="Chargement des avis…"
+              aria-label={t('avisChargement')}
               className="w-full max-w-[340px] min-h-[252px] bg-white/95 border border-slate-200/90 rounded-2xl p-5 shadow-xs flex flex-col justify-between"
             >
               <div className="space-y-3">
@@ -225,7 +222,7 @@ export const RadarContainer: React.FC<RadarContainerProps> = ({
               </div>
               <div className="flex items-center justify-center pt-3 border-t border-ligne">
                 <span className="text-xs text-discret font-medium">
-                  Chargement des avis…
+                  {t('avisChargement')}
                 </span>
               </div>
             </div>

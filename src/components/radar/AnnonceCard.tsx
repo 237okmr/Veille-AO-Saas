@@ -21,7 +21,7 @@ export const AnnonceCard: React.FC<AnnonceCardProps> = ({ avis }) => {
         aria-live="polite"
         className="w-full max-w-[340px] min-h-[252px] flex items-center justify-center p-3 border border-dashed border-ligne rounded-carte text-discret text-xs"
       >
-        Aucun avis sélectionné
+        {t('avisAucunChoisi')}
       </div>
     );
   }
@@ -68,7 +68,7 @@ export const AnnonceCard: React.FC<AnnonceCardProps> = ({ avis }) => {
 
   let dateEtDelaiTexte: string;
   if (!parsedDate || jours === null) {
-    dateEtDelaiTexte = 'Date non communiquée';
+    dateEtDelaiTexte = t('dateNonCommuniquee');
   } else {
     const delaiAffiche =
       jours === 1

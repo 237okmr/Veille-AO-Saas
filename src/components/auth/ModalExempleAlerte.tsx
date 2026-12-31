@@ -1,17 +1,19 @@
 import React, { useEffect, useRef } from 'react';
 import { X, CheckCircle2, Mail, ArrowRight } from 'lucide-react';
 import { useLangue } from '../../context/LangueContext';
-import { AvisRadar } from '../../types/radar';
+import type { AvisAccueil } from '../../utils/accueilAvis';
 import { formaterDateHeureDouala, joursRestantsDouala } from '../../utils/dates';
 
 interface ModalExempleAlerteProps {
-  /** Avis réel et ouvert, tiré du radar public. */
-  avis: AvisRadar;
+  /** Avis réel et ouvert, tiré de la liste de l'accueil. */
+  avis: AvisAccueil;
+  /** Nom du métier choisi, absent si « Tous ». */
+  metier?: string;
   onClose: () => void;
   onCtaPilote: () => void;
 }
 
-export const ModalExempleAlerte: React.FC<ModalExempleAlerteProps> = ({ avis, onClose, onCtaPilote }) => {
+export const ModalExempleAlerte: React.FC<ModalExempleAlerteProps> = ({ avis, metier, onClose, onCtaPilote }) => {
   const { langue, t } = useLangue();
   const modalRef = useRef<HTMLDivElement>(null);
 
@@ -39,19 +41,19 @@ export const ModalExempleAlerte: React.FC<ModalExempleAlerteProps> = ({ avis, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const jours = joursRestantsDouala(avis.dateLimiteIso) ?? 0;
+  const jours = joursRestantsDouala(avis.dateLimite) ?? 0;
   const delai = t(jours === 1 ? 'jourSingulier' : 'jourPluriel', { n: jours });
   const montant =
     avis.montantFcfa !== null
       ? `${new Intl.NumberFormat(langue === 'fr' ? 'fr-FR' : 'en-GB').format(avis.montantFcfa)}\u00A0FCFA`
-      : avis.montantTexte || t('montantNonCommunique');
+      : t('montantNonCommunique');
 
   const lignes: [string, string][] = [
     [t('alerteScore'), t('alerteScoreTexte')],
     [t('alerteAutorite'), avis.autorite || '—'],
-    [t('alerteRegion'), avis.region],
+    ...(avis.region ? [[t('alerteRegion'), avis.region] as [string, string]] : []),
     [t('alerteMontant'), montant],
-    [t('alerteDateLimite'), `${formaterDateHeureDouala(avis.dateLimiteIso, langue)} · ${delai}`]
+    [t('alerteDateLimite'), `${formaterDateHeureDouala(avis.dateLimite, langue)} · ${delai}`]
   ];
 
   return (
@@ -71,7 +73,7 @@ export const ModalExempleAlerte: React.FC<ModalExempleAlerteProps> = ({ avis, on
         <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-ligne shrink-0">
           <h2 id="modal-alerte-titre" className="flex items-center gap-2 text-sm sm:text-base font-bold font-titre">
             <Mail className="w-4 h-4 text-teal shrink-0" aria-hidden="true" />
-            {t('alerteTitre')}
+            {metier ? t('alerteTitreMetier', { metier }) : t('alerteTitre')}
           </h2>
           <button
             type="button"
@@ -85,7 +87,7 @@ export const ModalExempleAlerte: React.FC<ModalExempleAlerteProps> = ({ avis, on
 
         <div className="overflow-y-auto py-4 pr-2 space-y-4">
           <p className="text-xs text-discret">
-            {t('alerteSujetLibelle')} : <span className="font-semibold text-encre">{t('alerteSujet')}</span>
+            {t('alerteSujetLibelle')} <span className="font-semibold text-encre">{t('alerteSujet')}</span>
           </p>
 
           <h3 className="font-titre font-bold text-sm sm:text-[0.95rem] leading-snug line-clamp-4">{avis.titre}</h3>
@@ -104,7 +106,10 @@ export const ModalExempleAlerte: React.FC<ModalExempleAlerteProps> = ({ avis, on
               <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
               {t('alertePourquoi')}
             </p>
-            <p className="mt-1">{t('alertePourquoiTexte')}</p>
+            <p className="mt-1">
+              {metier && `${t('alertePourquoiMetier', { metier })} `}
+              {t('alertePourquoiTexte')}
+            </p>
           </div>
 
           <p className="text-[0.6875rem] text-discret">{t('alerteNote')}</p>

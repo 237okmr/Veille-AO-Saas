@@ -7,11 +7,8 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
-  AlertCircle,
-  ShieldCheck
+  AlertCircle
 } from 'lucide-react';
-import { AccrocheCommerciale } from './AccrocheCommerciale';
-import { EtapesCommentCaMarche } from './EtapesCommentCaMarche';
 import { FormulairePilote } from './FormulairePilote';
 
 export type OngletActif = 'pilote' | 'connexion';
@@ -20,15 +17,18 @@ interface VoletDroitProps {
   ongletActif: OngletActif;
   onSelectOnglet: (onglet: OngletActif) => void;
   firstInputRef?: React.RefObject<HTMLInputElement | null>;
+  /** Secteur correspondant au métier choisi dans la liste d'avis ('' si aucun) */
+  secteurPropose?: string;
 }
 
 export const VoletDroit: React.FC<VoletDroitProps> = ({
   ongletActif,
   onSelectOnglet,
-  firstInputRef
+  firstInputRef,
+  secteurPropose
 }) => {
   const { login } = useAuth();
-  const { t } = useLangue();
+  const { langue, t } = useLangue();
 
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -78,23 +78,23 @@ export const VoletDroit: React.FC<VoletDroitProps> = ({
     try {
       await login(cleanEmail, cleanPassword);
     } catch (err: any) {
-      setFormError(err.message || t('connexionErreur') || 'Identifiants non reconnus.');
+      // Les messages du serveur sont en français : en anglais, on les accompagne d'un texte traduit
+      const message = err?.message || '';
+      if (!message || (langue === 'en' && /incorrect/i.test(message))) setFormError(t('connexionErreur'));
+      else setFormError(langue === 'en' ? `${t('connexionEchec')} (${message})` : message);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="w-full max-w-[480px] mx-auto flex flex-col space-y-6">
-      {/* 1. Accroche commerciale au-dessus du cadre */}
-      <AccrocheCommerciale />
-
-      {/* 2. Cadre à onglets marqué conteneur (@container) */}
-      <div className="@container w-full bg-white/95 backdrop-blur-[12px] border border-ligne/80 rounded-carte shadow-hud p-5 sm:p-6 text-encre">
+    <div className="w-full max-w-[480px] mx-auto flex flex-col">
+      {/* Cadre à onglets marqué conteneur (@container) */}
+      <div id="acces-pilote" className="scroll-mt-4 @container w-full bg-white/95 backdrop-blur-[12px] border border-ligne/80 rounded-carte shadow-hud p-5 sm:p-6 text-encre">
         {/* Barre d'onglets (Gouttière #F1F5F9, onglets 44px) */}
         <div
           role="tablist"
-          aria-label="Choix d'accès"
+          aria-label={t('zoneAcces')}
           className="grid grid-cols-2 p-1 bg-onglets rounded-champ gap-1"
         >
           {/* Onglet : Accès pilote */}
@@ -148,7 +148,7 @@ export const VoletDroit: React.FC<VoletDroitProps> = ({
               aria-labelledby="tab-pilote"
               className="animate-in fade-in duration-200"
             >
-              <FormulairePilote firstInputRef={firstInputRef} />
+              <FormulairePilote firstInputRef={firstInputRef} secteurPropose={secteurPropose} />
             </div>
           )}
 
@@ -193,7 +193,7 @@ export const VoletDroit: React.FC<VoletDroitProps> = ({
                         setEmail(e.target.value);
                         if (formError) setFormError(null);
                       }}
-                      placeholder="vous@entreprise.cm"
+                      placeholder={t('placeholderEmail')}
                       className="w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm rounded-champ border border-ligne bg-surface text-encre focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus focus-visible:ring-offset-2 transition-colors placeholder:text-discret"
                     />
                   </div>
@@ -246,11 +246,6 @@ export const VoletDroit: React.FC<VoletDroitProps> = ({
                   )}
                 </button>
               </form>
-
-              <div className="mt-4 pt-4 border-t border-ligne flex items-start gap-2 text-[11px] sm:text-xs text-discret leading-relaxed">
-                <ShieldCheck className="w-4 h-4 text-teal shrink-0 mt-0.5" />
-                <span>{t('connexionSousTitre')}</span>
-              </div>
             </div>
           )}
         </div>

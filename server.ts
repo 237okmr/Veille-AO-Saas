@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { comparerAlertes, correspondRegion } from './src/utils/alertesTri';
 import { parserDateLimite } from './src/utils/dates';
 import { lireOrigine } from './src/utils/sources';
+import { AvisSource, DonneesAccueil, preparerAccueil } from './src/utils/accueilAvis';
 import { estAttribution, lireType, separerAlertes } from './src/utils/attributions';
 
 dotenv.config();
@@ -123,6 +124,9 @@ function getRouteCategory(req: Request): 'auth' | 'radar' | 'api' {
 
   if (fullContext.includes('/auth/login') || fullContext.includes('/auth/lien') || fullContext.includes('/auth/google') || fullContext.includes('/public/pilote')) {
     return 'auth';
+  }
+  if (rawPath.startsWith('/public/accueil') || rawPath.startsWith('/api/public/accueil')) {
+    return 'radar';
   }
   if (rawPath.startsWith('/public/radar-ticker') || rawPath.startsWith('/api/public/radar-ticker') || queryRoute.includes('/public/radar-ticker')) {
     return 'radar';
@@ -629,6 +633,82 @@ app.get('/api/public/radar-ticker', async (_req: Request, res: Response) => {
       totalAvisAnalysesPeriode: null,
       sourcesOverview: null
     },
+    timestamp: new Date().toISOString()
+  });
+});
+
+// ============================================================================
+// ACCUEIL PUBLIC : avis ouverts par métier et par source (lecture seule, sans IA)
+// - Source : copie Supabase, limitée aux échéances à venir. Cache de 5 minutes.
+// - Repli : les quelques avis du radar public, avec partiel: true et aucun total annoncé.
+// - Champs publics seulement : ni statut, ni lien, ni donnée client.
+// ============================================================================
+
+let cacheAccueil: { donnees: DonneesAccueil; timestamp: number } | null = null;
+let accueilEnCours: Promise<DonneesAccueil | null> | null = null;
+
+async function chargerAccueil(): Promise<DonneesAccueil | null> {
+  // Début du jour à Douala (UTC+1) ; l'heure exacte est contrôlée ensuite par estOuvert
+  const jour = new Date(Date.now() + 3600000).toISOString().slice(0, 10);
+  const lignes = await supabaseSelect('avis', `date_limite=gte.${encodeURIComponent(`${jour}T00:00:00+01:00`)}`);
+  if (lignes && lignes.length > 0) {
+    const avis: AvisSource[] = lignes.map((a: any) => ({
+      id: String(a.id_avis || ''),
+      titre: a.titre,
+      autorite: a.autorite,
+      region: a.region,
+      source: a.source,
+      montant: a.montant === null || a.montant === undefined ? null : Number(a.montant),
+      dateLimite: a.date_limite,
+      dateLimiteEstimee: a.date_limite_estimee,
+      datePublication: a.date_publication,
+      dateCollecte: a.date_collecte,
+      statut: a.statut,
+      typePublication: a.type_publication
+    }));
+    const derniere = avis.map((a) => a.dateCollecte || '').sort().pop() || null;
+    const donnees = preparerAccueil(avis, { derniereCollecte: derniere });
+    if ((donnees.metiers[0].total || 0) > 0) return donnees;
+  }
+
+  // Repli : avis réels du radar public (12 au plus)
+  if (!isRealApiConfigured()) return null;
+  const radar = await fetchRadarTickerShared();
+  const blips = radar?.succes && !radar.donnees?.simulation ? radar.donnees?.blips : lastRealRadarSnapshot?.data?.blips;
+  if (!Array.isArray(blips) || blips.length === 0) return null;
+  return preparerAccueil(
+    blips.map((b: any): AvisSource => ({
+      id: String(b.idAO || ''),
+      titre: b.titreAO,
+      autorite: b.maitreOuvrage,
+      region: b.region,
+      source: b.sourceNom,
+      montant: b.montantEstime,
+      dateLimite: b.dateLimite,
+      datePublication: b.datePublication
+    })),
+    { partiel: true, derniereCollecte: radar?.donnees?.derniereSynchro || null }
+  );
+}
+
+app.get('/api/public/accueil', async (_req: Request, res: Response) => {
+  let donnees = cacheAccueil && Date.now() - cacheAccueil.timestamp < PUBLIC_RADAR_FRESH_TTL_MS ? cacheAccueil.donnees : null;
+  if (!donnees) {
+    accueilEnCours = accueilEnCours || chargerAccueil()
+      .catch((err) => {
+        console.warn('[Accueil public] Lecture impossible :', (err as Error).message);
+        return null;
+      })
+      .finally(() => { accueilEnCours = null; });
+    donnees = await accueilEnCours;
+    // Un repli partiel n'est pas gardé en cache : la copie Supabase est retentée à la visite suivante
+    if (donnees && !donnees.partiel) cacheAccueil = { donnees, timestamp: Date.now() };
+  }
+  return res.status(donnees ? 200 : 503).json({
+    succes: Boolean(donnees),
+    code: donnees ? 200 : 503,
+    message: donnees ? 'Avis ouverts pour la page d\'accueil.' : 'Avis momentanément indisponibles.',
+    donnees,
     timestamp: new Date().toISOString()
   });
 });

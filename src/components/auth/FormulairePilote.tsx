@@ -2,18 +2,20 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Check, ArrowRight, RotateCcw } from 'lucide-react';
 import { useLangue } from '../../context/LangueContext';
 import { api } from '../../services/api';
+import { EtapesCommentCaMarche } from './EtapesCommentCaMarche';
 
 interface FormulairePiloteProps {
   firstInputRef?: React.RefObject<HTMLInputElement | null>;
+  secteurPropose?: string;
 }
 
-export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRef }) => {
-  const { t } = useLangue();
+export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRef, secteurPropose = '' }) => {
+  const { langue, t } = useLangue();
 
   const [nom, setNom] = useState('');
   const [entreprise, setEntreprise] = useState('');
   const [email, setEmail] = useState('');
-  const [secteur, setSecteur] = useState('');
+  const [secteur, setSecteur] = useState(secteurPropose);
 
   const [erreurs, setErreurs] = useState<{
     nom?: string;
@@ -37,6 +39,13 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
 
   // Synchronisation de la ref du premier champ
   const nomInputRef = firstInputRef || localNomRef;
+
+  // Le métier choisi dans la liste d'avis préremplit le secteur, que le visiteur peut toujours changer
+  useEffect(() => {
+    if (!secteurPropose) return;
+    setSecteur(secteurPropose);
+    setErreurs((prev) => ({ ...prev, secteur: undefined }));
+  }, [secteurPropose]);
 
   // Focus sur l'écran de confirmation lors de l'affichage
   useEffect(() => {
@@ -115,7 +124,8 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
     } catch (err: any) {
       // Aucune fausse confirmation : l'échec est montré et le formulaire reste rempli.
       setErreurEnvoi(
-        err?.message || "Votre demande n'a pas pu être envoyée. Réessayez dans un instant."
+        // Les messages du serveur sont en français : en anglais, on les accompagne d'un texte traduit
+        !err?.message ? t('pilotErreurEnvoi') : langue === 'en' ? `${t('pilotErreurEnvoi')} (${err.message})` : err.message
       );
     } finally {
       setLoading(false);
@@ -126,7 +136,7 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
     setNom('');
     setEntreprise('');
     setEmail('');
-    setSecteur('');
+    setSecteur(secteurPropose);
     setErreurs({});
     setErreurEnvoi('');
     setPiege('');
@@ -160,9 +170,9 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
         </h2>
 
         {/* Phrase d'explication avec e-mail en gras */}
-        <p className="text-xs sm:text-sm text-discret leading-relaxed max-w-xs mb-5">
+        <p className="text-xs sm:text-sm text-discret leading-relaxed max-w-sm mb-5">
           {t('pilotOkCorps')}{' '}
-          <strong className="font-bold text-encre">{submittedEmail}</strong>.
+          <strong className="font-bold text-encre break-all">{submittedEmail}</strong>. {t('pilotOkSuite')}
         </p>
 
         {/* Bouton contour recommencer */}
@@ -183,10 +193,11 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
   // =========================================================================
   return (
     <div className="w-full">
-      {/* Titre H2 (Pas de sous-titre) */}
-      <h2 className="font-titre font-extrabold text-[1.45rem] leading-tight text-encre mb-3.5">
+      {/* Titre et conditions du pilote (durée réglée dans PARAMETRES : Pilote_Duree_Jours = 30) */}
+      <h2 className="font-titre font-extrabold text-[1.45rem] leading-tight text-encre">
         {t('pilotTitre')}
       </h2>
+      <p className="mt-1 mb-4 text-sm font-semibold text-teal">{t('pilotConditions')}</p>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-0">
         {/* Ligne 1 : Nom complet et Entreprise (2 colonnes si conteneur >= 400px) */}
@@ -200,6 +211,7 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
               id="champ-nom-pilote"
               ref={nomInputRef as React.RefObject<HTMLInputElement>}
               type="text"
+              autoComplete="name"
               value={nom}
               onChange={(e) => {
                 setNom(e.target.value);
@@ -207,7 +219,7 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
               }}
               aria-invalid={Boolean(erreurs.nom)}
               aria-describedby={erreurs.nom ? 'erreur-nom-pilote' : undefined}
-              className={`w-full h-[46px] px-3.5 text-xs sm:text-sm rounded-champ border bg-surface text-encre transition-colors placeholder:text-discret focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus focus-visible:ring-offset-2 ${
+              className={`w-full h-[46px] px-3.5 text-base sm:text-sm rounded-champ border bg-surface text-encre transition-colors placeholder:text-discret focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus focus-visible:ring-offset-2 ${
                 erreurs.nom ? 'border-erreur ring-1 ring-erreur' : 'border-champ'
               }`}
             />
@@ -227,6 +239,7 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
               id="champ-entreprise-pilote"
               ref={entrepriseRef}
               type="text"
+              autoComplete="organization"
               value={entreprise}
               onChange={(e) => {
                 setEntreprise(e.target.value);
@@ -234,7 +247,7 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
               }}
               aria-invalid={Boolean(erreurs.entreprise)}
               aria-describedby={erreurs.entreprise ? 'erreur-entreprise-pilote' : undefined}
-              className={`w-full h-[46px] px-3.5 text-xs sm:text-sm rounded-champ border bg-surface text-encre transition-colors placeholder:text-discret focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus focus-visible:ring-offset-2 ${
+              className={`w-full h-[46px] px-3.5 text-base sm:text-sm rounded-champ border bg-surface text-encre transition-colors placeholder:text-discret focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus focus-visible:ring-offset-2 ${
                 erreurs.entreprise ? 'border-erreur ring-1 ring-erreur' : 'border-champ'
               }`}
             />
@@ -264,7 +277,7 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
             }}
             aria-invalid={Boolean(erreurs.email)}
             aria-describedby={erreurs.email ? 'erreur-email-pilote' : undefined}
-            className={`w-full h-[46px] px-3.5 text-xs sm:text-sm rounded-champ border bg-surface text-encre transition-colors placeholder:text-discret focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus focus-visible:ring-offset-2 ${
+            className={`w-full h-[46px] px-3.5 text-base sm:text-sm rounded-champ border bg-surface text-encre transition-colors placeholder:text-discret focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus focus-visible:ring-offset-2 ${
               erreurs.email ? 'border-erreur ring-1 ring-erreur' : 'border-champ'
             }`}
           />
@@ -290,7 +303,7 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
             }}
             aria-invalid={Boolean(erreurs.secteur)}
             aria-describedby={erreurs.secteur ? 'erreur-secteur-pilote' : undefined}
-            className={`w-full h-[46px] px-3.5 text-xs sm:text-sm rounded-champ border bg-surface text-encre transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus focus-visible:ring-offset-2 cursor-pointer ${
+            className={`w-full h-[46px] px-3.5 text-base sm:text-sm rounded-champ border bg-surface text-encre transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus focus-visible:ring-offset-2 cursor-pointer ${
               erreurs.secteur ? 'border-erreur ring-1 ring-erreur' : 'border-champ'
             }`}
           >
@@ -306,6 +319,9 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
             <p id="erreur-secteur-pilote" className="text-[0.8125rem] text-erreur mt-1 font-medium">
               {erreurs.secteur}
             </p>
+          )}
+          {secteur === 'AUTRE' && (
+            <p className="text-[0.8125rem] text-discret mt-1.5 leading-relaxed">{t('secteurAutreAide')}</p>
           )}
         </div>
 
@@ -336,7 +352,7 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
           className="w-full h-[48px] px-4 rounded-champ bg-cta hover:bg-cta-survol active:opacity-95 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-focus focus-visible:ring-offset-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {loading ? (
-            <span>Envoi en cours…</span>
+            <span>{t('pilotEnvoiEnCours')}</span>
           ) : (
             <>
               <span>{t('pilotEnvoyer')}</span>
@@ -350,6 +366,8 @@ export const FormulairePilote: React.FC<FormulairePiloteProps> = ({ firstInputRe
           {t('pilotMentionLegale')}
         </p>
       </form>
+
+      <EtapesCommentCaMarche />
     </div>
   );
 };

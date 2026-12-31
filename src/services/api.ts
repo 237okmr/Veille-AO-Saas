@@ -1,3 +1,4 @@
+import type { DonneesAccueil } from '../utils/accueilAvis';
 import {
   ApiResponse,
   User,
@@ -143,6 +144,7 @@ export const api = {
   // CONFIG & PUBLIC RADAR
   getConfig: () => request<ApiConfigInfo>('/config'),
   getPublicRadarTicker: () => request<PublicRadarData>('/public/radar-ticker'),
+  getPublicAccueil: () => request<DonneesAccueil>('/public/accueil'),
 
   // AUTH
   login: (email: string, motDePasse: string) =>
