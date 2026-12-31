@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 import { comparerAlertes, correspondRegion } from './src/utils/alertesTri';
 import { parserDateLimite } from './src/utils/dates';
 import { lireOrigine } from './src/utils/sources';
-import { AvisSource, DonneesAccueil, preparerAccueil } from './src/utils/accueilAvis';
+import { AvisSource, DonneesAccueil, JOURS_ATTRIBUTION, preparerAccueil } from './src/utils/accueilAvis';
 import { estAttribution, lireType, separerAlertes } from './src/utils/attributions';
 
 dotenv.config();
@@ -650,9 +650,14 @@ let accueilEnCours: Promise<DonneesAccueil | null> | null = null;
 async function chargerAccueil(): Promise<DonneesAccueil | null> {
   // Début du jour à Douala (UTC+1) ; l'heure exacte est contrôlée ensuite par estOuvert
   const jour = new Date(Date.now() + 3600000).toISOString().slice(0, 10);
-  const lignes = await supabaseSelect('avis', `date_limite=gte.${encodeURIComponent(`${jour}T00:00:00+01:00`)}`);
+  const depuis = new Date(Date.now() - JOURS_ATTRIBUTION * 86400000).toISOString().slice(0, 10);
+  const [lignes, attribues] = await Promise.all([
+    supabaseSelect('avis', `date_limite=gte.${encodeURIComponent(`${jour}T00:00:00+01:00`)}`),
+    // Marchés attribués récents. En cas d'échec, l'accueil s'affiche sans eux.
+    supabaseSelect('avis', `type_publication=eq.Attribution&date_publication=gte.${depuis}`)
+  ]);
   if (lignes && lignes.length > 0) {
-    const avis: AvisSource[] = lignes.map((a: any) => ({
+    const versSource = (a: any): AvisSource => ({
       id: String(a.id_avis || ''),
       titre: a.titre,
       autorite: a.autorite,
@@ -664,10 +669,12 @@ async function chargerAccueil(): Promise<DonneesAccueil | null> {
       datePublication: a.date_publication,
       dateCollecte: a.date_collecte,
       statut: a.statut,
-      typePublication: a.type_publication
-    }));
+      typePublication: a.type_publication,
+      procedure: a.procedure
+    });
+    const avis = lignes.map(versSource);
     const derniere = avis.map((a) => a.dateCollecte || '').sort().pop() || null;
-    const donnees = preparerAccueil(avis, { derniereCollecte: derniere });
+    const donnees = preparerAccueil(avis, { derniereCollecte: derniere, attributions: (attribues || []).map(versSource) });
     if ((donnees.metiers[0].total || 0) > 0) return donnees;
   }
 

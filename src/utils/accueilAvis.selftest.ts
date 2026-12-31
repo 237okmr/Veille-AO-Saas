@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert';
-import { AvisSource, choisirExemple, estOuvert, memeMarche, metiersDuTitre, preparerAccueil, regionLisible, titreCourt, titreLisible } from './accueilAvis';
+import { AvisSource, choisirExemple, estAttributionRecente, estOuvert, memeMarche, memeAttribution, metiersDuTitre, motCleDuTitre, preparerAccueil, regionLisible, titreAttribution, titreCourt, titreLisible } from './accueilAvis';
 
 const maintenant = new Date('2026-12-31T12:00:00+01:00');
 
@@ -84,5 +84,49 @@ const sante = preparerAccueil([
 assert.strictEqual(choisirExemple(sante, 'SANTE')?.avis.id, '4');
 assert.deepStrictEqual(choisirExemple(ex, 'INFORMATIQUE')?.metier, 'TOUS');
 assert.strictEqual(choisirExemple(preparerAccueil([], { maintenant }), 'BTP'), null);
+
+// Marchés attribués : objet extrait de titres officiels réels
+assert.strictEqual(
+  titreAttribution("DECISION N°08/CSPH/DG/DRHMG/SDMG/SM DU 30 DECEMBRE 2026 PORTANT ATTRIBUTION A L’ETS NEIMA DU MARCHE RELATIF A LA REALISATION DES TRAVAUX DE CONSTRUCTION D’UNE BARRIERE DE SECURITE AU CENTRE EMPLISSEUR. MO/AC: CSPH"),
+  'Travaux de construction d’une barriere de sécurité au centre emplisseur'
+);
+assert.strictEqual(
+  titreAttribution('DECISION N°355/D/MINTP DU 14/12/2026 PORTANT ATTRIBUTION DU MARCHE RELATIF A LA CONSULTATION DE GRE A GRE N° 05615-26/L DU 08/09/2026, POUR L’EXÉCUTION DES TRAVAUX D’ENTRETIEN DE LA ROUTE COMMUNALE'),
+  'Travaux d’entretien de la route communale'
+);
+assert.strictEqual(titreAttribution('Attribution des travaux de rénovation peinture anticorrosion des barrages'), 'Travaux de rénovation peinture anticorrosion des barrages');
+assert.strictEqual(titreAttribution('COMMUNIQUE N° 012/C/PSRDREN Relatif au résultat de l’Appel d’Offres n°012/AONO/PSRDREN du 04 novembre 2026'), null, 'objet absent : marché non montré');
+assert.strictEqual(titreAttribution('DÉCISION D’ATTRIBUTION N° 002/DA/DG/DPK/2026 MO/AC: DPK SA'), null);
+
+const attr = (id: string, x: Partial<AvisSource> = {}) => avis(id, {
+  typePublication: 'Attribution', dateLimite: null, datePublication: '2026-12-28T00:00:00+01:00', statut: 'TRAITÉ', ...x
+});
+assert.ok(estAttributionRecente(attr('1'), maintenant));
+assert.ok(!estAttributionRecente(avis('1'), maintenant));
+assert.ok(!estAttributionRecente(attr('1', { datePublication: '2026-11-01T00:00:00+01:00' }), maintenant));
+assert.ok(!estAttributionRecente(attr('1', { statut: 'DOUBLON' }), maintenant));
+assert.ok(!estAttributionRecente(attr('1', { titre: 'COMMUNIQUÉ N°151 PORTANT REPORT DE LA DATE DE DÉPÔT DES OFFRES' }), maintenant));
+assert.ok(!estAttributionRecente(attr('1', { titre: 'ARRETE N° 000111/A/MINMAP mettant en vigueur le Dossier Type' }), maintenant));
+assert.ok(!estAttributionRecente(attr('1', { titre: 'DECISION portant pré qualification des bureaux d’études' }), maintenant));
+
+// Décision et communiqué du même marché : un seul est montré, celui dont le montant est connu
+const at = preparerAccueil(liste, { maintenant, attributions: [
+  attr('1', { autorite: 'CSPH', titre: 'Travaux de construction d’une barrière de sécurité à Maroua' }),
+  attr('2', { autorite: 'CSPH', titre: 'DECISION N°08 PORTANT ATTRIBUTION DU MARCHE RELATIF AUX TRAVAUX DE CONSTRUCTION D’UNE BARRIERE DE SECURITE A MAROUA', montant: 250_000_000 }),
+  attr('3', { titre: 'Fourniture des réactifs du laboratoire national' })
+] });
+assert.deepStrictEqual(at.metiers[0].attributions.map((a) => a.id).sort(), ['2', '3']);
+assert.deepStrictEqual(at.metiers.find((m) => m.code === 'BTP')?.attributions.map((a) => a.id), ['2']);
+assert.deepStrictEqual(at.metiers.find((m) => m.code === 'SANTE')?.attributions.map((a) => a.id), ['3']);
+assert.deepStrictEqual(d.metiers[0].attributions, [], 'sans donnée : liste vide, jamais inventée');
+assert.strictEqual(at.metiers[0].total, 7, 'les attributions ne comptent pas dans les avis ouverts');
+assert.ok(!memeAttribution({ ...at.metiers[0].attributions[0], autorite: 'X' }, at.metiers[0].attributions[0]));
+
+// Mot-clé cité à l'étape « Décider »
+assert.strictEqual(motCleDuTitre('Réalisation des études de diverses routes', 'ETUDES'), 'étude');
+assert.strictEqual(motCleDuTitre('Gardiennage de bureaux', 'TOUS'), null);
+assert.deepStrictEqual(metiersDuTitre('Entretien périodique des routes du réseau Nord'), ['BTP']);
+assert.deepStrictEqual(metiersDuTitre('Construction de la Voirie et des Réseaux Divers (VRD)'), ['BTP']);
+assert.strictEqual(titreAttribution('DECISION N° 655 PORTANT ATTRIBUTION DE LA LETTRE-COMMANDE RELATIVE A L’ACQUISITION DU MATERIEL, AU TITRE DE L’EXERCICE 2026'), 'Acquisition du matériel, au titre de l’exercice 2026');
 
 console.log('✅ accueilAvis : tous les tests passent.');

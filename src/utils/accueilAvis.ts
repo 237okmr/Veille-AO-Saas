@@ -27,6 +27,7 @@ export interface AvisSource {
   dateCollecte?: string | null;
   statut?: string | null;
   typePublication?: string | null;
+  procedure?: string | null;
 }
 
 export interface AvisAccueil {
@@ -41,12 +42,26 @@ export interface AvisAccueil {
   dateLimite: string;
 }
 
+/** Marché attribué récent, montré à l'étape « S'associer ». Le nom du titulaire se lit dans l'avis officiel. */
+export interface AttributionAccueil {
+  id: string;
+  titre: string;
+  titreOfficiel: string;
+  autorite: string;
+  source: string;
+  international: boolean;
+  montantFcfa: number | null;
+  datePublication: string;
+}
+
 export interface MetierResume {
   code: MetierAccueil;
   /** null : total inconnu (données de repli). */
   total: number | null;
   internationaux: number | null;
   avis: AvisAccueil[];
+  /** Marchés attribués récents ; vide si aucun n'est assez lisible ou si les données sont partielles. */
+  attributions: AttributionAccueil[];
 }
 
 export interface DonneesAccueil {
@@ -58,6 +73,9 @@ export interface DonneesAccueil {
 }
 
 export const AVIS_PAR_METIER = 4;
+export const ATTRIBUTIONS_PAR_METIER = 3;
+/** Au-delà, un marché attribué n'est plus présenté comme récent. */
+export const JOURS_ATTRIBUTION = 30;
 const JOURS_MINIMUM = 3;
 const STATUTS_NON_OUVERTS = ['expire', 'doublon', 'rejete', 'archive'];
 
@@ -87,11 +105,31 @@ const MOTIFS = (Object.keys(MOTS_CLES) as Exclude<MetierAccueil, 'TOUS'>[]).map(
   return { code, motif: new RegExp(`(?:^|[^a-z])(?:${mots.join('|')})(?![a-z])`) };
 });
 
+/** Titre normalisé, sans le nom du ministère (il ne dit rien de l'objet) ni les réseaux routiers ou divers (VRD), qui ne sont pas informatiques. */
+const titrePourMetier = (titre?: string | null) => normaliser(titre)
+  .replace(/ministere des travaux publics/g, ' ')
+  .replace(/(routes?) (?:du|des) reseaux?/g, '$1')
+  .replace(/reseaux? (?:routiers?|divers)/g, ' ');
+
 /** Métiers dont au moins un mot-clé figure dans le titre. Un avis peut en avoir plusieurs, ou aucun. */
 export function metiersDuTitre(titre?: string | null): Exclude<MetierAccueil, 'TOUS'>[] {
-  // Le nom du ministère ne dit rien de l'objet du marché
-  const t = normaliser(titre).replace(/ministere des travaux publics/g, ' ');
+  const t = titrePourMetier(titre);
   return MOTIFS.filter((m) => m.motif.test(t)).map((m) => m.code);
+}
+
+/** Premier mot-clé du métier trouvé dans le titre (tous métiers confondus si « TOUS »), ou null. */
+export function motCleDuTitre(titre: string, metier: MetierAccueil): string | null {
+  const t = titrePourMetier(titre);
+  let trouve: string | null = null;
+  let rang = Infinity;
+  (Object.keys(MOTS_CLES) as Exclude<MetierAccueil, 'TOUS'>[])
+    .filter((code) => metier === 'TOUS' || code === metier)
+    .flatMap((code) => MOTS_CLES[code].split(',').map((m) => m.trim()))
+    .forEach((mot) => {
+      const i = t.search(new RegExp(`(?:^|[^a-z])${normaliser(mot).split(' ').map((x) => `${x}[sx]?`).join(' ')}(?![a-z])`));
+      if (i >= 0 && i < rang) { rang = i; trouve = mot; }
+    });
+  return trouve;
 }
 
 /** Même règle que le radar public : appel d'offres, statut ouvert, date limite ferme et à venir. */
@@ -133,7 +171,9 @@ const ACCENTS: [RegExp, string][] = ([
   ['ministere', 'ministère'], ['societe', 'société'], ['reseau', 'réseau'], ['developpement', 'développement'], ['numerique', 'numérique'],
   ['geotechnique', 'géotechnique'], ['chaussee', 'chaussée'], ['troncon', 'tronçon'], ['metier', 'métier'], ['mobilite', 'mobilité'],
   ['maitrise', 'maîtrise'], ['education', 'éducation'], ['ecosysteme', 'écosystème'], ['electrification', 'électrification'],
-  ['departement', 'département'], ['foret', 'forêt'], ['generale', 'générale'], ['materiel', 'matériel'], ['vehicule', 'véhicule']
+  ['departement', 'département'], ['foret', 'forêt'], ['generale', 'générale'], ['materiel', 'matériel'], ['vehicule', 'véhicule'],
+  ['autorite', 'autorité'], ['selection', 'sélection'], ['elaboration', 'élaboration'], ['hebergement', 'hébergement'],
+  ['sante', 'santé'], ['securite', 'sécurité'], ['hopital', 'hôpital'], ['energie', 'énergie']
 ] as [string, string][]).map(([sans, avec]) => [new RegExp(`(^|[^a-zà-ÿ])${sans}(?=[sx]?(?:[^a-zà-ÿ]|$))`, 'g'), `$1${avec}`]);
 
 /** Remet en minuscules un titre écrit en capitales, en gardant sigles, codes et noms de lieux. */
@@ -269,13 +309,98 @@ function choisir(avis: AvisSource[], maintenant: Date): AvisAccueil[] {
   return tete.map(versAccueil);
 }
 
+// ---------------------------------------------------------------------------
+// Marchés attribués
+// ---------------------------------------------------------------------------
+
+/** Publications classées « Attribution » qui n'annoncent pas un marché attribué. */
+const PAS_UNE_ATTRIBUTION = /report de la date|\barretes? n|pre.?qualif|manifestations? d'interet|\b[ad]mi\b|annul|infructu|additif|rectificat|liste restreinte|intention d'attribution/;
+
+/** Un marché réellement attribué, publié depuis moins de 30 jours. */
+export function estAttributionRecente(a: AvisSource, maintenant: Date = new Date()): boolean {
+  if (normaliser(a.typePublication) !== 'attribution' || normaliser(a.procedure) === 'ami') return false;
+  if (['doublon', 'rejete'].includes(normaliser(a.statut)) || PAS_UNE_ATTRIBUTION.test(normaliser(a.titre))) return false;
+  const publie = parserDateLimite(a.datePublication);
+  if (!publie) return false;
+  const age = (maintenant.getTime() - publie.getTime()) / 86400000;
+  return age >= -1 && age <= JOURS_ATTRIBUTION;
+}
+
+const ORPHELINS_COUPES = /(?:\s+(?:dans|en|et|de|du|des|les?|la|à|au|aux|pour|sur|par))+…$/i;
+
+/** Titre coupé à 250 caractères par la collecte : le dernier mot est alors incomplet. */
+const LONGUEUR_COUPEE = 240;
+const PROCEDURE = /^(?:l['’]\s*|la |le |les |une? )?(?:avis|appel|consultation|demande|dossier|march[ée]s?|lettre|publication|r[ée]sultats?|attribution|d[ée]cision|communiqu[ée]|notification|invitation|proc[ée]dure)(?![a-zà-ÿ])/i;
+
+/**
+ * Objet d'un marché attribué, sans « DECISION N° … PORTANT ATTRIBUTION … ».
+ * Rend null si l'objet n'est pas écrit dans le titre : le marché n'est alors pas montré.
+ */
+export function titreAttribution(titreOfficiel?: string | null): string | null {
+  const origine = (titreOfficiel || '').replace(/\s+/g, ' ').trim();
+  let t = origine.split(/\s*(?:-{4,}|MO\/AC\s*:|\bFINANCEMENT\s*:)/)[0].trim();
+  if (t === origine && origine.length >= LONGUEUR_COUPEE) t = t.replace(/\s+\S*$/, '') + '…';
+  // « Résultats du recrutement … », « Attribution des travaux … » : l'objet suit directement
+  t = t.replace(/^(?:publication des )?r[ée]sultats? (?:du |des |de la |de l['’]\s*)(?=recrutement|travaux)/i, '')
+    .replace(/^attribution (?:du |des |de la |de l['’]\s*)(?=travaux|fourniture|r[ée]alisation|ex[ée]cution)/i, '');
+  for (let i = 0; i < 4 && PROCEDURE.test(t); i++) {
+    const objet = t.match(/[\s,\d](?:pour|relati(?:f|ve)s?\s+(?:à|a|au|aux))\s+(?=\S)/i);
+    if (!objet || objet.index === undefined) return null;
+    t = t.slice(objet.index + objet[0].length).trim();
+  }
+  if (PROCEDURE.test(t)) return null;
+  t = titreCourt(t.replace(/, (?:à|a) (?:la |l['’]\s*)|, aux? (?!titre)/gi, ', '))
+    .replace(/(?:\s+(?:de|d['’]))?\s*(?:deux|trois|quatre|certaine?s|un|une)…$/i, '…')
+    .replace(ORPHELINS_COUPES, '…')
+    .replace(/[\s,;:]+…$/, '…');
+  return t.length >= 20 && titreLisible(t) ? t : null;
+}
+
+const enCapitales = (t?: string | null) => (t || '').replace(/[^A-ZÀ-ÖØ-Þ]/g, '').length > (t || '').replace(/[^a-zà-ÿ]/g, '').length;
+
+/** Même marché publié deux fois (« décision » puis « communiqué ») : même acheteur, 7 jours, objets proches. */
+export function memeAttribution(a: AttributionAccueil, b: AttributionAccueil): boolean {
+  if (normaliser(a.autorite) !== normaliser(b.autorite)) return false;
+  if (Math.abs(temps(a.datePublication) - temps(b.datePublication)) > 7 * 86400000) return false;
+  const mots = (x: string) => new Set(normaliser(x).split(/[^a-z0-9]+/).filter((m) => m.length >= 4));
+  const [petit, grand] = [mots(a.titre), mots(b.titre)].sort((x, y) => x.size - y.size);
+  return petit.size > 0 && [...petit].filter((m) => grand.has(m)).length / petit.size >= 0.8;
+}
+
+/** Marchés attribués récents et lisibles, sans doublon : montant connu, puis titre non écrit en capitales, d'abord retenus. */
+function preparerAttributions(lignes: AvisSource[], maintenant: Date): AttributionAccueil[] {
+  const gardes: AttributionAccueil[] = [];
+  lignes
+    .filter((a) => (a.source || '').trim() && estAttributionRecente(a, maintenant))
+    .map((a) => ({ a, titre: titreAttribution(a.titre) }))
+    .filter((x): x is { a: AvisSource; titre: string } => x.titre !== null)
+    .sort((x, y) => Number(!x.a.montant) - Number(!y.a.montant) || Number(enCapitales(x.a.titre)) - Number(enCapitales(y.a.titre)))
+    .forEach(({ a, titre }) => {
+      const base = versAccueil(a);
+      const x: AttributionAccueil = {
+        id: a.id, titre, titreOfficiel: base.titreOfficiel, autorite: base.autorite, source: base.source,
+        international: base.international, montantFcfa: base.montantFcfa, datePublication: a.datePublication || ''
+      };
+      if (!gardes.some((g) => memeAttribution(g, x))) gardes.push(x);
+    });
+  return gardes.sort((x, y) => temps(y.datePublication) - temps(x.datePublication));
+}
+
+/** Les plus récents d'abord, un par acheteur tant que c'est possible. */
+function choisirAttributions(liste: AttributionAccueil[]): AttributionAccueil[] {
+  const premiers = liste.filter((a, i) => liste.findIndex((b) => normaliser(b.autorite) === normaliser(a.autorite)) === i);
+  return [...new Set([...premiers, ...liste])]
+    .slice(0, ATTRIBUTIONS_PAR_METIER)
+    .sort((x, y) => temps(y.datePublication) - temps(x.datePublication));
+}
+
 /**
  * Prépare les données de l'accueil. Avec partiel = true (repli sur les quelques avis du radar),
  * aucun total n'est annoncé : il serait faux.
  */
 export function preparerAccueil(
   lignes: AvisSource[],
-  options: { partiel?: boolean; derniereCollecte?: string | null; maintenant?: Date } = {}
+  options: { partiel?: boolean; derniereCollecte?: string | null; maintenant?: Date; attributions?: AvisSource[] } = {}
 ): DonneesAccueil {
   const maintenant = options.maintenant || new Date();
   const partiel = options.partiel === true;
@@ -285,6 +410,7 @@ export function preparerAccueil(
     .sort(plusRecent)
     .forEach((a) => { if (!ouverts.some((b) => memeMarche(a, b))) ouverts.push(a); });
 
+  const attribues = preparerAttributions(options.attributions || [], maintenant);
   const metiersParAvis = new Map(ouverts.map((a) => [a, metiersDuTitre(a.titre)] as const));
   const metiers = METIERS.map((code): MetierResume => {
     const liste = code === 'TOUS' ? ouverts : ouverts.filter((a) => metiersParAvis.get(a)?.includes(code));
@@ -292,7 +418,8 @@ export function preparerAccueil(
       code,
       total: partiel ? null : liste.length,
       internationaux: partiel ? null : liste.filter((a) => origineSource(a.source) === 'INTERNATIONAL').length,
-      avis: choisir(liste, maintenant)
+      avis: choisir(liste, maintenant),
+      attributions: choisirAttributions(code === 'TOUS' ? attribues : attribues.filter((a) => metiersDuTitre(a.titre).includes(code)))
     };
   });
 

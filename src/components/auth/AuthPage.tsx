@@ -4,9 +4,10 @@ import { api } from '../../services/api';
 import { choisirExemple, DonneesAccueil, MetierAccueil } from '../../utils/accueilAvis';
 import { RadarContainer } from '../radar/RadarContainer';
 import { AccueilHeader } from './AccueilHeader';
-import { AvisParMetier, EtatAccueil, LIBELLES_METIER } from './AvisParMetier';
+import { EtatAccueil, LIBELLES_METIER } from './AvisParMetier';
 import { HeroSection } from './HeroSection';
 import { ModalExempleAlerte } from './ModalExempleAlerte';
+import { ParcoursAccueil } from './ParcoursAccueil';
 import { VoletDroit, OngletActif } from './VoletDroit';
 
 export const AuthPage: React.FC = () => {
@@ -75,12 +76,13 @@ export const AuthPage: React.FC = () => {
             onCtaPilote={handleCtaPilote}
           />
 
-          {/* Choix du métier, avis réels et chiffres par source */}
-          <AvisParMetier
+          {/* Parcours en 4 étapes : avis réels, décision, échéances, marchés attribués */}
+          <ParcoursAccueil
             donnees={donnees}
             etat={etat}
             metier={metier}
             onMetier={setMetier}
+            exemple={exemple}
             onOpenExempleAlerte={exemple ? () => setExempleOuvert(true) : undefined}
             metierExemple={exemple && exemple.metier !== 'TOUS' ? t(LIBELLES_METIER[exemple.metier]) : undefined}
           />
