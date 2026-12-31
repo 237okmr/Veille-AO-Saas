@@ -1,8 +1,14 @@
 // >>> FICHIER : EnvoiEmails.gs <<< (à coller dans l'onglet du même nom)
 /**
  * ============================================================================
- * SCRIPT 3 : DISTRIBUTION DES ALERTES V7.7
+ * SCRIPT 3 : DISTRIBUTION DES ALERTES V7.8
  * ============================================================================
+ * Nouveauté V7.8 (LOT ORDRE) : dans l'e-mail, les marchés ouverts passent d'abord, par
+ * date limite croissante (à égalité, le meilleur score), puis les marchés attribués, par
+ * score. Avant, seuls les avis à 3 jours ou moins passaient devant : un marché proche de
+ * son échéance pouvait être reporté. Plafond et présentation inchangés.
+ * Voir eeComparerDossiers(). Test sans envoi ni écriture : eeTesterOrdreEmail().
+ *
  * Nouveauté V7.7 (LOT DATES) : une Date_Limite publiée sans heure reste valable
  * jusqu'à 23:59 le jour de l'échéance (avis non marqué EXPIRÉ le matin même, aucun
  * badge FORCLOS). L'heure n'est ni écrite dans la feuille ni affichée au client.
@@ -50,7 +56,6 @@
  */
 
 const EE_PLAFOND_DOSSIERS_PAR_EMAIL = 15;
-const EE_SEUIL_URGENCE_JOURS = 3;
 
 /** LOT S1a — Échappe un texte pour le HTML (s'appuie sur SecuriteDonnees.gs, même règle en secours). */
 function eeEchapper(texte) {
@@ -348,6 +353,30 @@ function genererBadgeEcheance(dateLimiteStr) {
   return "";
 }
 
+/** V7.8 : vrai si le marché est déjà attribué (type de publication, ou date limite « N/A (Marché attribué) »). */
+function eeEstMarcheAttribue(dossier) {
+  const details = dossier.details || {};
+  return String(details.typePublication || "").trim() === "Attribution" ||
+         String(details.dateLimite || "").toLowerCase().indexOf("attribu") !== -1;
+}
+
+/**
+ * V7.8 : ordre des avis dans l'e-mail. Marchés ouverts d'abord, date limite la plus proche
+ * en tête (sans date lisible : après les autres ouverts), puis marchés attribués ; à
+ * égalité, le meilleur score.
+ */
+function eeComparerDossiers(a, b) {
+  const attA = eeEstMarcheAttribue(a) ? 1 : 0;
+  const attB = eeEstMarcheAttribue(b) ? 1 : 0;
+  if (attA !== attB) return attA - attB;
+  if (attA === 0) {
+    const jA = a.joursRestants === null ? 9999 : a.joursRestants;
+    const jB = b.joursRestants === null ? 9999 : b.joursRestants;
+    if (jA !== jB) return jA - jB;
+  }
+  return b.score - a.score;
+}
+
 /**
  * Charge la carte ID_Client -> Prompt_Metier_IA depuis la feuille CLIENTS.
  */
@@ -616,16 +645,8 @@ function eeExecuterEnvoiInterne(metriques, simulation) {
       continue;
     }
 
-    // Tri intelligent : urgents d'abord (joursRestants croissants), puis score décroissant
-    groupe.dossiers.sort((a, b) => {
-      const jA = a.joursRestants === null ? 9999 : a.joursRestants;
-      const jB = b.joursRestants === null ? 9999 : b.joursRestants;
-      const urgA = jA <= EE_SEUIL_URGENCE_JOURS ? 0 : 1;
-      const urgB = jB <= EE_SEUIL_URGENCE_JOURS ? 0 : 1;
-      if (urgA !== urgB) return urgA - urgB;
-      if (urgA === 0 && jA !== jB) return jA - jB;
-      return b.score - a.score;
-    });
+    // V7.8 : marchés ouverts par date limite, puis marchés attribués par score
+    groupe.dossiers.sort(eeComparerDossiers);
 
     const topDossiers = groupe.dossiers.slice(0, EE_PLAFOND_DOSSIERS_PAR_EMAIL);
     const dossiersReportes = groupe.dossiers.slice(EE_PLAFOND_DOSSIERS_PAR_EMAIL);
@@ -692,6 +713,11 @@ function eeExecuterEnvoiInterne(metriques, simulation) {
 
     // ---- Simulation : on s'arrête ici pour ce client (aucun lien émis) ----
     if (simulation) {
+      groupe.dossiers.forEach(function (d, rang) {
+        Logger.log("  " + (rang + 1) + ". " + (rang < EE_PLAFOND_DOSSIERS_PAR_EMAIL ? "envoyé" : "REPORTÉ") + " | " +
+          (eeEstMarcheAttribue(d) ? "attribué" : (d.joursRestants === null ? "sans date" : "J-" + d.joursRestants)) +
+          " | score " + d.score + " | " + d.idAO);
+      });
       planEnvoi.forEach(function (p) {
         totalSimules++;
         Logger.log(`[SIMULATION] ${groupe.clientNom} → ${p.adresses.join(", ")} (${p.type}) : ${topDossiers.length} dossier(s) seraient envoyé(s), ${dossiersReportes.length} reporté(s). Sujet : "${sujet}"`);
@@ -829,6 +855,33 @@ function eeTesterEnvoiSecurise() {
 
   Logger.log("Alertes critiques remontées : " + (metriques.alertesCritiques.length === 0 ? "aucune" : metriques.alertesCritiques.join(" ; ")));
   Logger.log("=== FIN DU TEST LOT 1 (aucun e-mail envoyé, aucune cellule modifiée) ===");
+}
+
+/**
+ * TEST DU LOT ORDRE (V7.8) — sans aucun e-mail, sans aucune écriture, sans appel IA.
+ * Vérifie l'ordre sur des cas simples, puis simule l'envoi de la file réelle.
+ */
+function eeTesterOrdreEmail() {
+  Logger.log("=== TEST LOT ORDRE : MARCHÉS OUVERTS D'ABORD ===");
+  const cas = [
+    { idAO: "attribue_5", score: 5, joursRestants: null, details: { typePublication: "Attribution", dateLimite: "N/A (Marché attribué)" } },
+    { idAO: "ouvert_J40_5", score: 5, joursRestants: 40, details: { typePublication: "Appel_Offres" } },
+    { idAO: "ouvert_sans_date", score: 5, joursRestants: null, details: { typePublication: "Appel_Offres" } },
+    { idAO: "attribue_mal_classe_4", score: 4, joursRestants: null, details: { typePublication: "Appel_Offres", dateLimite: "N/A (Marché attribué)" } },
+    { idAO: "ouvert_J7_3", score: 3, joursRestants: 7, details: { typePublication: "Appel_Offres" } },
+    { idAO: "ouvert_J7_4", score: 4, joursRestants: 7, details: { typePublication: "Appel_Offres" } },
+    { idAO: "ouvert_J4_3", score: 3.2, joursRestants: 4, details: { typePublication: "Appel_Offres" } }
+  ];
+  const attendu = "ouvert_J4_3 > ouvert_J7_4 > ouvert_J7_3 > ouvert_J40_5 > ouvert_sans_date > attribue_5 > attribue_mal_classe_4";
+  const obtenu = cas.sort(eeComparerDossiers).map(function (d) { return d.idAO; }).join(" > ");
+  const ok = obtenu === attendu;
+  Logger.log((ok ? "✅ Ordre correct : " : "❌ Ordre INCORRECT : ") + obtenu);
+
+  const metriques = { alertesCritiques: [], detailDistribution: {} };
+  executerEnvoiAlertes(metriques, { simulation: true });
+  Logger.log("Alertes critiques remontées : " + (metriques.alertesCritiques.length === 0 ? "aucune" : metriques.alertesCritiques.join(" ; ")));
+  Logger.log(ok ? "✅ TEST RÉUSSI (aucun e-mail, aucune écriture)." : "❌ TEST EN ÉCHEC : ne pas garder cette version.");
+  return ok;
 }
 
 // ============================================================================
