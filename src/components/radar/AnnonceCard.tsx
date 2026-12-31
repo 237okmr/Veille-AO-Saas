@@ -6,6 +6,7 @@ import { useLangue } from '../../context/LangueContext';
 import { formatterDateLimite, formatterMontant } from '../../i18n/accueil';
 import { categoriePourSource } from '../../utils/radarUtils';
 import { parserDateLimite, joursRestantsDouala } from '../../utils/dates';
+import { regionLisible, titreCourt } from '../../utils/accueilAvis';
 
 interface AnnonceCardProps {
   avis: AvisRadar | null;
@@ -25,6 +26,9 @@ export const AnnonceCard: React.FC<AnnonceCardProps> = ({ avis }) => {
       </div>
     );
   }
+
+  // Seules les vraies régions sont montrées (« Nationale » n'apprend rien au visiteur)
+  const region = regionLisible(avis.region);
 
   const isNational = categoriePourSource(avis.source) === 'national';
   const couleurPastille = isNational ? '#0D9488' : '#0EA5E9';
@@ -124,11 +128,11 @@ export const AnnonceCard: React.FC<AnnonceCardProps> = ({ avis }) => {
           </div>
 
           {/* ================================================================ */}
-          {/* 2. TITRE OFFICIEL (H2, max 3 lignes, min 2 lignes)               */}
+          {/* 2. TITRE COURT (officiel au survol, max 3 lignes)                */}
           {/* ================================================================ */}
-          <h2 className="font-titre font-bold text-xs sm:text-[0.875rem] leading-snug text-encre line-clamp-3 min-h-[2.5em] mb-2.5">
-            {avis.titre}
-          </h2>
+          <h3 title={avis.titre} className="font-titre font-bold text-sm leading-snug text-encre line-clamp-3 min-h-[2.5em] mb-2.5">
+            {titreCourt(avis.titre)}
+          </h3>
 
           {/* ================================================================ */}
           {/* 3. DEUX LIGNES AVEC ICÔNE : Autorité & Région                    */}
@@ -138,10 +142,12 @@ export const AnnonceCard: React.FC<AnnonceCardProps> = ({ avis }) => {
               <Building2 className="w-3.5 h-3.5 text-discret/70 shrink-0" aria-hidden="true" />
               <span className="truncate">{avis.autorite}</span>
             </div>
-            <div className="flex items-center gap-1.5 truncate">
-              <MapPin className="w-3.5 h-3.5 text-discret/70 shrink-0" aria-hidden="true" />
-              <span className="truncate">{avis.region}</span>
-            </div>
+            {region && (
+              <div className="flex items-center gap-1.5 truncate">
+                <MapPin className="w-3.5 h-3.5 text-discret/70 shrink-0" aria-hidden="true" />
+                <span className="truncate">{region}</span>
+              </div>
+            )}
           </div>
 
           {/* ================================================================ */}
@@ -159,7 +165,7 @@ export const AnnonceCard: React.FC<AnnonceCardProps> = ({ avis }) => {
                 {montantAffiche}
               </motion.div>
             ) : (
-              <div className="text-[1rem] font-semibold text-discret leading-tight truncate">
+              <div className="text-xs font-semibold text-discret leading-tight">
                 {avis.montantTexte || t('montantNonCommunique')}
               </div>
             )}
