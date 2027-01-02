@@ -1,7 +1,7 @@
 // >>> FICHIER : SaaS_25_PiloteAuto.gs <<< (à coller dans l'onglet du même nom)
 /**
  * ============================================================================
- * SAAS — CRÉATION AUTOMATIQUE DE L'ESPACE PILOTE (V1.0 — LOT PIL3)
+ * SAAS — CRÉATION AUTOMATIQUE DE L'ESPACE PILOTE (V1.1 — LOT E-MAILS : nouvelle présentation)
  * ============================================================================
  * Parcours : le prospect envoie le formulaire (SaaS_24) > il reçoit un e-mail avec un lien de
  * confirmation valable 48 heures > au clic, l'adresse est vérifiée, le compte, le client et ses
@@ -178,44 +178,66 @@ function saasPiloteEmailJetable(email) {
 // E-MAILS (textes purs, testables sans effet)
 // ---------------------------------------------------------------------------
 
-function saasPiloteHtmlDepuisTexte_(texte, boutonUrl, boutonLibelle) {
-  const paragraphes = texte.split("\n\n").map(function (par) {
-    return "<p>" + saasPiloteEchapper(par).replace(/\n/g, "<br>") + "</p>";
-  });
-  let html = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a;line-height:1.5;max-width:560px">';
-  if (boutonUrl) {
-    html += paragraphes[0] + paragraphes[1];
-    html += '<p style="margin:22px 0"><a href="' + saasPiloteEchapper(boutonUrl) + '" style="background:#0f766e;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block">' +
-            saasPiloteEchapper(boutonLibelle) + '</a></p>';
-    html += paragraphes.slice(2).join("");
-  } else {
-    html += paragraphes.join("");
+const SAAS_PILOTE_RAISON_DEMANDE = "Vous recevez cet e-mail parce que vous avez demandé un accès pilote.";
+const SAAS_PILOTE_RAISON_ESSAI = "Vous recevez cet e-mail parce que vous avez un espace pilote.";
+
+/** Adresse de réponse (PARAMETRES!H5, la même que pour les alertes), ou "" si elle est absente ou invalide. */
+function saasPiloteAdresseReponse_() {
+  try {
+    const feuille = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("PARAMETRES");
+    const adresse = feuille ? String(feuille.getRange("H5").getValue() || "").trim() : "";
+    return saasEmailValide(adresse) ? adresse : "";
+  } catch (e) {
+    return "";
   }
-  return html + "</div>";
+}
+
+/** Options d'envoi communes : corps HTML, nom d'expéditeur et, si elle est réglée, adresse de réponse. */
+function saasPiloteOptionsMail_(mail) {
+  const options = { htmlBody: mail.html, name: "Market Advisor CM" };
+  const reponse = saasPiloteAdresseReponse_();
+  if (reponse) options.replyTo = reponse;
+  return options;
 }
 
 /** E-mail avec le lien de confirmation. */
 function saasPiloteTexteLien(d, url, duree) {
-  const sujet = "Market Advisor CM : confirmez votre adresse pour ouvrir votre espace pilote";
-  const texte =
-    "Bonjour " + d.nom + ",\n\n" +
-    "Merci pour votre demande d'accès pilote pour " + d.entreprise + ". Pour ouvrir votre espace, confirmez votre adresse en cliquant sur le bouton ci-dessous (valable " + SAAS_PILOTE_CONFIRMATION_HEURES + " heures).\n\n" +
-    "Ouvrir mon espace pilote : " + url + "\n\n" +
-    "Vous arrivez directement dans votre espace, sans mot de passe à créer. L'essai dure " + duree + " jours. Vos premières alertes partent au prochain envoi du matin, à partir du secteur que vous avez indiqué (" + (SAAS_PILOTE_LIBELLES_SECTEUR[d.secteur] || d.secteur) + "), et vous pourrez affiner votre profil dès votre première visite.\n\n" +
-    "Si vous n'êtes pas à l'origine de cette demande, ignorez simplement ce message : rien ne sera créé.\n\n" +
-    "L'équipe Market Advisor CM";
-  return { sujet: sujet, texte: texte, html: saasPiloteHtmlDepuisTexte_(texte.replace("Ouvrir mon espace pilote : " + url + "\n\n", ""), url, "Ouvrir mon espace pilote") };
+  return eeComposerEmail({
+    sujet: "Ouvrez votre espace pilote",
+    apercu: "Un clic suffit, sans mot de passe. Lien valable " + SAAS_PILOTE_CONFIRMATION_HEURES + " heures.",
+    titre: "Votre espace pilote est prêt à ouvrir",
+    blocs: [
+      "Bonjour " + d.nom + ",",
+      "Confirmez votre adresse : votre espace pour " + d.entreprise + " s'ouvre aussitôt.",
+      { bouton: "Ouvrir mon espace pilote", url: url },
+      { petit: "Lien valable " + SAAS_PILOTE_CONFIRMATION_HEURES + " heures." },
+      { liste: "Ensuite", points: [
+        "Vous entrez directement, sans mot de passe.",
+        "Votre essai dure " + duree + " jours.",
+        "Vos alertes démarrent au prochain envoi du matin, sur le secteur « " + (SAAS_PILOTE_LIBELLES_SECTEUR[d.secteur] || d.secteur) + " ».",
+        "Vous pouvez préciser votre profil dès la première visite."
+      ] },
+      { petit: "Vous n'avez rien demandé ? Ignorez ce message : rien ne sera créé." }
+    ],
+    raison: SAAS_PILOTE_RAISON_DEMANDE
+  });
 }
 
 /** E-mail de liste d'attente (plafond atteint). */
 function saasPiloteTexteAttente(d) {
-  const sujet = "Market Advisor CM : votre demande est sur liste d'attente";
-  const texte =
-    "Bonjour " + d.nom + ",\n\n" +
-    "Nous avons bien reçu votre demande d'accès pilote pour " + d.entreprise + ". Toutes les places pilotes sont occupées en ce moment.\n\n" +
-    "Votre demande est enregistrée : nous vous écrirons dès qu'une place se libère, avec un lien pour ouvrir votre espace.\n\n" +
-    "L'équipe Market Advisor CM";
-  return { sujet: sujet, texte: texte, html: saasPiloteHtmlDepuisTexte_(texte) };
+  return eeComposerEmail({
+    sujet: "Votre demande est enregistrée, en liste d'attente",
+    apercu: "Nous vous écrirons dès qu'une place se libère.",
+    titre: "Vous êtes sur la liste d'attente",
+    blocs: [
+      "Bonjour " + d.nom + ",",
+      "Toutes les places pilotes sont prises pour le moment. Votre demande pour " + d.entreprise + " est bien enregistrée.",
+      "Dès qu'une place se libère, vous recevrez un lien pour ouvrir votre espace. Vous n'avez rien d'autre à faire.",
+      "En attendant, des avis ouverts sont visibles sur le site.",
+      { bouton: "Voir les avis ouverts", url: saasLienUrlBase() }
+    ],
+    raison: SAAS_PILOTE_RAISON_DEMANDE
+  });
 }
 
 /** Envoi commun. @return {string} "ENVOYÉ" | "ÉCHEC" | "QUOTA" | "ADRESSE_INVALIDE" | "SIMULÉ" */
@@ -224,7 +246,7 @@ function saasPiloteEnvoyer_(destinataire, mail) {
     if (!saasEmailValide(destinataire)) return "ADRESSE_INVALIDE";
     if (SAAS_PILOTE_ENVOI_MAILS === false) return "SIMULÉ";
     if (MailApp.getRemainingDailyQuota() < SAAS_PILOTE_QUOTA_MINIMUM) return "QUOTA";
-    GmailApp.sendEmail(destinataire, mail.sujet, mail.texte, { htmlBody: mail.html, name: "Market Advisor CM" });
+    GmailApp.sendEmail(destinataire, mail.sujet, mail.texte, saasPiloteOptionsMail_(mail));
     return "ENVOYÉ";
   } catch (err) {
     Logger.log("[PILOTE] Échec e-mail : " + err.message);
@@ -412,6 +434,7 @@ function saasPiloteConfirmer(payload, e) {
 
   saasLogger(ids.idUser, d.email, "CLIENT", "PILOTE_CONFIRME", "Espace pilote ouvert, client " + ids.idClient + ", fin d'essai " + finEssai, ip, true);
   saasPiloteNotifierActivation_(d, ids, finEssai);
+  saasPiloteEnvoyerBienvenue_(ids.idClient);
 
   const user = saasTrouverUtilisateurParId(ids.idUser);
   saasMettreAJourDerniereConnexion(user.ligne);

@@ -1,7 +1,7 @@
 // >>> FICHIER : SaaS_26_PiloteCycle.gs <<< (à coller dans l'onglet du même nom)
 /**
  * ============================================================================
- * SAAS — CYCLE DE VIE DU PILOTE : FIN D'ESSAI ET LISTE D'ATTENTE (V1.0 — LOT PIL4)
+ * SAAS — CYCLE DE VIE DU PILOTE : FIN D'ESSAI ET LISTE D'ATTENTE (V1.1 — LOT E-MAILS : nouvelle présentation)
  * ============================================================================
  * Deux fonctions de travail, à lancer à la main ou (plus tard, sur validation) par un déclencheur
  * quotidien. AUCUN déclencheur n'est créé par ce fichier.
@@ -11,7 +11,8 @@
  *                               Rien n'est supprimé : toutes les lignes et données restent.
  *   saasPiloteReleverAttente()  remplit les places libres avec les demandes en LISTE_ATTENTE, de la plus
  *                               ancienne à la plus récente : chacune reçoit son lien de confirmation (48 h).
- *   saasPiloteCycleQuotidien()  enchaîne les deux (c'est elle que le déclencheur appellera).
+ *   saasPiloteCycleQuotidien()  enchaîne les deux, puis la relance de confirmation et le rappel de fin d'essai
+ *                               (c'est elle que le déclencheur quotidien appelle).
  *
  * Ces fonctions ne font rien tant que Pilote_Auto_Actif n'est pas sur OUI dans PARAMETRES.
  * Les deux premières ont une version « simulation » (lecture seule) : saasPiloteCycleSimuler().
@@ -57,14 +58,28 @@ function saasPiloteDesactiverClient_(idClient) {
   return false;
 }
 
-function saasPiloteTexteFinEssai(d) {
-  const sujet = "Market Advisor CM : votre essai pilote est terminé";
-  const texte =
-    "Bonjour " + d.nom + ",\n\n" +
-    "Votre période d'essai pilote pour " + d.entreprise + " est arrivée à son terme : votre accès et l'envoi de vos alertes sont suspendus. Vos données sont conservées.\n\n" +
-    "Merci d'avoir testé Market Advisor CM. Pour poursuivre, répondez simplement à cet e-mail.\n\n" +
-    "L'équipe Market Advisor CM";
-  return { sujet: sujet, texte: texte, html: saasPiloteHtmlDepuisTexte_(texte) };
+/**
+ * E-mail de fin d'essai. L'accès est coupé : aucun lien de connexion, un bouton ouvre une réponse déjà rédigée.
+ * @param {Object} d { nom, entreprise }
+ * @param {string} adresse adresse de réponse ; "" : pas de bouton, la phrase invite à répondre à l'e-mail
+ */
+function saasPiloteTexteFinEssai(d, adresse) {
+  const reponse = eeLienReponse(adresse, "Je souhaite continuer avec Market Advisor CM",
+    "Bonjour,\n\nJe souhaite continuer la veille pour " + d.entreprise + " après l'essai.\n\nMerci de me recontacter.\n\n" + d.nom);
+  return eeComposerEmail({
+    sujet: "Votre essai est terminé : souhaitez-vous continuer ?",
+    apercu: "Vos alertes sont suspendues, vos données sont conservées.",
+    titre: "Votre essai est terminé",
+    blocs: [
+      "Bonjour " + d.nom + ",",
+      "Votre accès pour " + d.entreprise + " et vos alertes du matin sont suspendus. Vos données sont conservées.",
+      "Pour reprendre votre veille, répondez simplement à cet e-mail.",
+      reponse ? { bouton: "Je souhaite continuer", reponse: reponse } : null,
+      reponse ? { petit: "Ce bouton ouvre un e-mail déjà rédigé. Il vous reste à l'envoyer.", htmlSeulement: true } : null,
+      "Merci d'avoir testé Market Advisor CM."
+    ],
+    raison: SAAS_PILOTE_RAISON_ESSAI
+  });
 }
 
 /**
@@ -99,6 +114,17 @@ function saasPiloteCycleSimuler() {
   Logger.log("Interrupteur : " + (saasPiloteAutoActif() ? "OUI" : "NON (le cycle ne ferait rien)") + " | plafond " + limites.plafond + " | durée " + limites.duree + " jours");
   l.forEach(function (p) { Logger.log("  " + (p.echu ? "⏹ à clore " : "▶ en cours ") + p.email + " — fin " + p.fin); });
   const aClore = l.filter(function (p) { return p.echu; }).length;
+  if (saasPiloteSuiviActif_(feuille)) {
+    const suivi = saasPiloteLireSuivi_(feuille);
+    [["RELANCE", saasPiloteRelanceDue_], ["RAPPEL", saasPiloteRappelDu_]].forEach(function (c) {
+      suivi.forEach(function (r) {
+        const email = saasPiloteDepuisRang_(r).email;
+        if (c[1](r) && !saasPiloteDejaEnvoye_(suivi, email, c[0])) Logger.log("  ✉ " + c[0] + " à envoyer : " + email);
+      });
+    });
+  } else {
+    Logger.log("  Bienvenue, relance et rappel : désactivés (colonne " + SAAS_PILOTE_COL_EMAILS_NOM + " absente).");
+  }
   const attente = saasPiloteCompterStatut_(feuille, "LISTE_ATTENTE");
   Logger.log("Actifs : " + l.length + " | à clore : " + aClore + " | en liste d'attente : " + attente + " | places libres après clôture : " + Math.max(0, limites.plafond - (l.length - aClore) - saasPiloteCompterInvitations_(feuille)));
 }
@@ -164,7 +190,8 @@ function saasPiloteExpirerEssais() {
     verrou.releaseLock();
   }
   if (SAAS_PILOTE_ENVOI_FIN_ESSAI !== false) {
-    clos.forEach(function (d) { saasPiloteEnvoyer_(d.email, saasPiloteTexteFinEssai(d)); });
+    const adresse = saasPiloteAdresseReponse_();
+    clos.forEach(function (d) { saasPiloteEnvoyer_(d.email, saasPiloteTexteFinEssai(d, adresse)); });
   }
   Logger.log("Essais clos : " + clos.length);
   return clos.length;
@@ -209,11 +236,276 @@ function saasPiloteReleverAttente() {
   return invites;
 }
 
-/** Point d'entrée du futur déclencheur quotidien : clôture d'abord, puis remplissage des places libérées. */
+// ---------------------------------------------------------------------------
+// LOT E-MAILS, ÉTAPE 4 : BIENVENUE, RELANCE DE CONFIRMATION, RAPPEL DE FIN D'ESSAI
+// ---------------------------------------------------------------------------
+// Une seule fois par personne : chaque envoi est noté dans la colonne S « Emails_Envoyes » de
+// DEMANDES_PILOTE. La marque est écrite AVANT l'envoi, sous verrou : une panne peut faire manquer un
+// e-mail, jamais en envoyer deux. INTERRUPTEUR : tant que la colonne n'existe pas, rien ne part.
+// Mise en service, après accord : saasPiloteAjouterColonneEmails(). Aucun déclencheur de plus : la
+// relance et le rappel passent par saasPiloteCycleQuotidien(), la bienvenue par saasPiloteConfirmer().
+
+const SAAS_PILOTE_COL_EMAILS = 19;                    // colonne S
+const SAAS_PILOTE_COL_EMAILS_NOM = "Emails_Envoyes";
+const SAAS_PILOTE_RELANCE_APRES_HEURES = 12;          // demande du jour : relance au cycle du lendemain matin
+const SAAS_PILOTE_RAPPEL_JOURS = 5;
+
+/** MISE EN SERVICE : ajoute l'en-tête en S1. Aucune ligne modifiée. Sans effet si déjà fait. */
+function saasPiloteAjouterColonneEmails() {
+  const feuille = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SAAS_SHEET_DEMANDES_PILOTE);
+  if (!feuille) { Logger.log("❌ Onglet DEMANDES_PILOTE absent."); return; }
+  if (saasPiloteSuiviActif_(feuille)) { Logger.log("La colonne " + SAAS_PILOTE_COL_EMAILS_NOM + " existe déjà."); return; }
+  if (feuille.getMaxColumns() < SAAS_PILOTE_COL_EMAILS) {
+    feuille.insertColumnsAfter(feuille.getMaxColumns(), SAAS_PILOTE_COL_EMAILS - feuille.getMaxColumns());
+  }
+  const cellule = feuille.getRange(1, SAAS_PILOTE_COL_EMAILS);
+  if (String(cellule.getValue() || "").trim() !== "") { Logger.log("⚠ S1 contient déjà autre chose : rien modifié."); return; }
+  cellule.setValue(SAAS_PILOTE_COL_EMAILS_NOM).setFontWeight("bold").setBackground("#0f172a").setFontColor("#ffffff");
+  feuille.setColumnWidth(SAAS_PILOTE_COL_EMAILS, 320);
+  Logger.log("✅ Colonne " + SAAS_PILOTE_COL_EMAILS_NOM + " ajoutée : bienvenue, relance et rappel sont activés.");
+}
+
+/** Vrai si la colonne de suivi existe (elle sert d'interrupteur). */
+function saasPiloteSuiviActif_(feuille) {
+  return feuille.getMaxColumns() >= SAAS_PILOTE_COL_EMAILS &&
+    String(feuille.getRange(1, SAAS_PILOTE_COL_EMAILS).getValue()).trim() === SAAS_PILOTE_COL_EMAILS_NOM;
+}
+
+function saasPiloteLireSuivi_(feuille) {
+  const derniere = feuille.getLastRow();
+  return derniere < 2 ? [] : feuille.getRange(2, 1, derniere - 1, SAAS_PILOTE_COL_EMAILS).getValues();
+}
+
+/** Demande lisible à partir d'une ligne de la feuille. */
+function saasPiloteDepuisRang_(rang) {
+  const texte = function (col) { return String(rang[col - 1]).replace(/^'/, "").trim(); };
+  return {
+    nom: texte(SAAS_PILOTE_COL.NOM),
+    entreprise: texte(SAAS_PILOTE_COL.ENTREPRISE),
+    email: texte(SAAS_PILOTE_COL.EMAIL).toLowerCase(),
+    secteur: texte(SAAS_PILOTE_COL.SECTEUR).toUpperCase()
+  };
+}
+
+/** Vrai si cet e-mail (code) est déjà noté pour cette adresse, sur n'importe quelle ligne. */
+function saasPiloteDejaEnvoye_(data, email, code) {
+  return data.some(function (r) {
+    return saasPiloteDepuisRang_(r).email === email && String(r[SAAS_PILOTE_COL_EMAILS - 1]).indexOf(code + " ") !== -1;
+  });
+}
+
+/** « 30 janvier 2027 » */
+function saasPiloteDateLettres_(date) {
+  const p = Utilities.formatDate(date, SAAS_FUSEAU, "yyyy-MM-dd").split("-").map(Number);
+  return (p[2] === 1 ? "1er" : p[2]) + " " + EE_MOIS[p[1] - 1] + " " + p[0];
+}
+
+/** Jours de calendrier (heure de Douala) entre aujourd'hui et la date. */
+function saasPiloteJoursAvant_(date) {
+  const jour = function (d) { return Date.parse(Utilities.formatDate(d, SAAS_FUSEAU, "yyyy-MM-dd") + "T00:00:00Z"); };
+  return Math.round((jour(date) - jour(new Date())) / 86400000);
+}
+
+/** Relance due : lien encore valable, envoyé depuis au moins 12 heures. */
+function saasPiloteRelanceDue_(rang) {
+  if (String(rang[SAAS_PILOTE_COL.STATUT - 1]).trim().toUpperCase() !== "EN_ATTENTE_CONFIRMATION") return false;
+  const reste = Number(rang[SAAS_PILOTE_COL.EXP_MS - 1]) - Date.now();
+  return reste > 0 && reste <= (SAAS_PILOTE_CONFIRMATION_HEURES - SAAS_PILOTE_RELANCE_APRES_HEURES) * 3600000;
+}
+
+/** Rappel dû : essai en cours depuis 5 jours au moins, fin dans 1 à 5 jours (rattrape un passage manqué). */
+function saasPiloteRappelDu_(rang) {
+  if (String(rang[SAAS_PILOTE_COL.STATUT - 1]).trim().toUpperCase() !== "ACTIF") return false;
+  const fin = saasPiloteDateCellule_(rang[SAAS_PILOTE_COL.FIN - 1]);
+  const debut = saasPiloteDateCellule_(rang[SAAS_PILOTE_COL.DEBUT - 1]);
+  if (!fin || !debut || -saasPiloteJoursAvant_(debut) < SAAS_PILOTE_RAPPEL_JOURS) return false;
+  const jours = saasPiloteJoursAvant_(fin);
+  return jours >= 1 && jours <= SAAS_PILOTE_RAPPEL_JOURS;
+}
+
+/**
+ * Envoie un e-mail au plus une fois par personne.
+ * @param {string} code "BIENVENUE" | "RELANCE" | "RAPPEL"
+ * @param {function(Array):boolean} condition revérifiée sous verrou sur la ligne relue
+ * @param {function(Object, Array):{mail:Object, fin:function(string)}} preparer appelé sous verrou, après la marque
+ * @return {string} "ENVOYÉ" | "SIMULÉ" | "ÉCHEC" | "QUOTA" | "ADRESSE_INVALIDE" | "IGNORÉ"
+ */
+function saasPiloteEnvoyerUneFois_(feuille, ligne, code, condition, preparer) {
+  // Quota vérifié d'abord : rien n'est marqué, nouvel essai au prochain passage.
+  if (SAAS_PILOTE_ENVOI_MAILS !== false && MailApp.getRemainingDailyQuota() < SAAS_PILOTE_QUOTA_MINIMUM) return "QUOTA";
+  const cellule = feuille.getRange(ligne, SAAS_PILOTE_COL_EMAILS);
+  const verrou = LockService.getScriptLock();
+  if (!verrou.tryLock(20000)) return "IGNORÉ";
+  let d, avant, prepare;
+  try {
+    const data = saasPiloteLireSuivi_(feuille);
+    const rang = data[ligne - 2];
+    if (!rang || !condition(rang)) return "IGNORÉ";
+    d = saasPiloteDepuisRang_(rang);
+    if (!saasEmailValide(d.email)) return "ADRESSE_INVALIDE";
+    if (saasPiloteDejaEnvoye_(data, d.email, code)) return "IGNORÉ";
+    avant = String(rang[SAAS_PILOTE_COL_EMAILS - 1] || "").trim();
+    cellule.setValue((avant ? avant + " ; " : "") + code + " EN COURS " + saasDateMaintenant());
+    SpreadsheetApp.flush();
+    prepare = preparer(d, rang);
+    SpreadsheetApp.flush();
+  } finally {
+    verrou.releaseLock();
+  }
+  const etat = saasPiloteEnvoyer_(d.email, prepare.mail);
+  if (prepare.fin) prepare.fin(etat);
+  // Une seule marque est remplacée : celle de cet envoi.
+  cellule.setValue(String(cellule.getValue()).replace(code + " EN COURS", code + " " + etat));
+  saasLogger("", d.email, "", "PILOTE_" + code, "E-mail " + code + " : " + etat + " (ligne " + ligne + ")", "", etat === "ENVOYÉ" || etat === "SIMULÉ");
+  return etat;
+}
+
+/** Parcourt les demandes et envoie celles qui sont dues. @return {number} e-mails envoyés */
+function saasPiloteEnvoyerDus_(code, condition, preparer) {
+  if (!saasPiloteAutoActif()) return 0;
+  const feuille = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SAAS_SHEET_DEMANDES_PILOTE);
+  if (!feuille || !saasPiloteSuiviActif_(feuille)) return 0;
+  let n = 0;
+  saasPiloteLireSuivi_(feuille).forEach(function (rang, i) {
+    if (!condition(rang)) return;
+    try {
+      const etat = saasPiloteEnvoyerUneFois_(feuille, i + 2, code, condition, function (d, r) { return preparer(feuille, i + 2, d, r); });
+      if (etat === "ENVOYÉ" || etat === "SIMULÉ") n++;
+    } catch (err) {
+      Logger.log("[PILOTE] " + code + " ligne " + (i + 2) + " : " + err.message);
+    }
+  });
+  Logger.log("E-mails " + code + " : " + n);
+  return n;
+}
+
+/** Relance : nouveau lien de 48 heures. Si l'e-mail ne part pas, l'ancien lien est remis en place. */
+function saasPiloteRelancerConfirmations() {
+  return saasPiloteEnvoyerDus_("RELANCE", saasPiloteRelanceDue_, function (feuille, ligne, d, rang) {
+    const jeton = saasLienGenererJeton();
+    const empreinte = saasLienHacher(jeton);
+    const zone = feuille.getRange(ligne, SAAS_PILOTE_COL.HASH, 1, 2);
+    zone.setValues([[empreinte, Date.now() + SAAS_PILOTE_CONFIRMATION_HEURES * 3600000]]);
+    if (SAAS_PILOTE_ENVOI_MAILS === false) SAAS_PILOTE_JETON_TEST = jeton;
+    return {
+      mail: saasPiloteTexteRelance(d, saasLienUrlBase() + "/#confirmer=" + jeton),
+      fin: function (etat) {
+        if (etat === "ENVOYÉ" || etat === "SIMULÉ") return;
+        const verrou = LockService.getScriptLock();
+        if (!verrou.tryLock(20000)) return;
+        try {
+          if (String(zone.getValues()[0][0]) === empreinte) zone.setValues([[rang[SAAS_PILOTE_COL.HASH - 1], rang[SAAS_PILOTE_COL.EXP_MS - 1]]]);
+        } finally {
+          verrou.releaseLock();
+        }
+      }
+    };
+  });
+}
+
+/** Rappel, 5 jours avant la fin de l'essai. */
+function saasPiloteRappelerFinEssai() {
+  const adresse = saasPiloteAdresseReponse_();
+  return saasPiloteEnvoyerDus_("RAPPEL", saasPiloteRappelDu_, function (feuille, ligne, d, rang) {
+    const fin = saasPiloteDateCellule_(rang[SAAS_PILOTE_COL.FIN - 1]);
+    return { mail: saasPiloteTexteRappel(d, fin, saasPiloteJoursAvant_(fin), adresse) };
+  });
+}
+
+/** Bienvenue, juste après l'ouverture de l'espace. Ne bloque jamais l'ouverture : aucune erreur ne remonte. */
+function saasPiloteEnvoyerBienvenue_(idClient) {
+  try {
+    const feuille = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SAAS_SHEET_DEMANDES_PILOTE);
+    if (!feuille || !saasPiloteSuiviActif_(feuille)) return "IGNORÉ";
+    const estLui = function (r) {
+      return String(r[SAAS_PILOTE_COL.ID_CLIENT - 1]) === String(idClient) && String(r[SAAS_PILOTE_COL.STATUT - 1]).trim().toUpperCase() === "ACTIF";
+    };
+    const i = saasPiloteLireSuivi_(feuille).findIndex(estLui);
+    if (i < 0) return "IGNORÉ";
+    return saasPiloteEnvoyerUneFois_(feuille, i + 2, "BIENVENUE", estLui, function (d, rang) {
+      const lien = eeEmettreLienPourGroupe(idClient, [d.email]);
+      return {
+        mail: saasPiloteTexteBienvenue(d, saasPiloteDateCellule_(rang[SAAS_PILOTE_COL.FIN - 1]), lien ? lien.url : ""),
+        fin: function (etat) { eeFinaliserLien(lien, etat === "ENVOYÉ"); }
+      };
+    });
+  } catch (err) {
+    Logger.log("[PILOTE] Bienvenue impossible : " + err.message);
+    return "ÉCHEC";
+  }
+}
+
+/** E-mail de bienvenue. lienPersonnel : "" si les liens personnels sont désactivés (adresse simple à la place). */
+function saasPiloteTexteBienvenue(d, fin, lienPersonnel) {
+  return eeComposerEmail({
+    sujet: "Bienvenue : réglez votre veille en quelques minutes",
+    apercu: "Complétez votre profil pour recevoir des avis plus justes.",
+    titre: "Votre espace est ouvert",
+    blocs: [
+      "Bonjour " + d.nom + ",",
+      "Votre essai pour " + d.entreprise + (fin ? " court jusqu'au " + saasPiloteDateLettres_(fin) : " a commencé") + ". " +
+        (SAAS_PILOTE_MOTS_CLES[d.secteur] ? "Pour l'instant, vos avis sont choisis à partir de votre seul secteur." : "Pour l'instant, votre profil ne contient aucun mot-clé."),
+      "Ajoutez vos mots-clés et vos régions : la sélection sera plus juste.",
+      { bouton: "Compléter mon profil", url: lienPersonnel || saasLienUrlBase() + "/client" },
+      lienPersonnel ? { petit: "Lien personnel : une seule utilisation, valable 7 jours. Ne transférez pas cet e-mail." } : null,
+      { liste: "À quoi vous attendre", points: [
+        "Un e-mail le matin, quand des avis vous correspondent.",
+        "Une note sur 5 pour chaque avis : plus elle est haute, plus l'avis est proche de votre activité.",
+        "La date limite la plus proche toujours en premier."
+      ] }
+    ],
+    raison: SAAS_PILOTE_RAISON_ESSAI
+  });
+}
+
+/** E-mail de relance, avec un nouveau lien de confirmation. */
+function saasPiloteTexteRelance(d, url) {
+  return eeComposerEmail({
+    sujet: "Votre espace pilote vous attend",
+    apercu: "Voici un nouveau lien, valable " + SAAS_PILOTE_CONFIRMATION_HEURES + " heures.",
+    titre: "Il reste une étape pour ouvrir votre espace",
+    blocs: [
+      "Bonjour " + d.nom + ",",
+      "Vous avez demandé un accès pilote pour " + d.entreprise + ", mais votre adresse n'est pas encore confirmée.",
+      { bouton: "Ouvrir mon espace pilote", url: url },
+      { petit: "Nouveau lien, valable " + SAAS_PILOTE_CONFIRMATION_HEURES + " heures. Il remplace le précédent." },
+      "C'est notre seul rappel. Si vous avez changé d'avis, vous n'avez rien à faire."
+    ],
+    raison: SAAS_PILOTE_RAISON_DEMANDE
+  });
+}
+
+/** E-mail de rappel avant la fin de l'essai. adresse "" : pas de bouton, la phrase invite à répondre. */
+function saasPiloteTexteRappel(d, fin, jours, adresse) {
+  const reponse = eeLienReponse(adresse, "Je souhaite continuer avec Market Advisor CM",
+    "Bonjour,\n\nJe souhaite continuer la veille pour " + d.entreprise + " après l'essai.\n\nMerci de me recontacter.\n\n" + d.nom);
+  return eeComposerEmail({
+    sujet: "Votre essai se termine " + (jours === 1 ? "demain" : "dans " + jours + " jours"),
+    apercu: "Répondez-nous pour garder vos alertes.",
+    titre: "Votre essai se termine le " + saasPiloteDateLettres_(fin),
+    blocs: [
+      "Bonjour " + d.nom + ",",
+      "Sans réponse de votre part, votre accès pour " + d.entreprise + " et vos alertes du matin s'arrêteront à cette date. Vos données seront conservées.",
+      "Pour continuer, répondez simplement à cet e-mail.",
+      reponse ? { bouton: "Je souhaite continuer", reponse: reponse } : null,
+      reponse ? { petit: "Ce bouton ouvre un e-mail déjà rédigé. Il vous reste à l'envoyer.", htmlSeulement: true } : null,
+      "D'ici là, votre espace reste ouvert."
+    ],
+    raison: SAAS_PILOTE_RAISON_ESSAI
+  });
+}
+
+/**
+ * Appelée chaque matin par le déclencheur : clôture, places libérées, puis relances et rappels.
+ * La clôture et la liste d'attente passent d'abord : un problème d'e-mail ne peut pas les bloquer.
+ */
 function saasPiloteCycleQuotidien() {
   const clos = saasPiloteExpirerEssais();
   const invites = saasPiloteReleverAttente();
-  Logger.log("=== CYCLE PILOTE : " + clos + " clos, " + invites + " invité(s) ===");
+  let relances = 0, rappels = 0;
+  try { relances = saasPiloteRelancerConfirmations(); } catch (e) { Logger.log("[PILOTE] Relances impossibles : " + e.message); }
+  try { rappels = saasPiloteRappelerFinEssai(); } catch (e) { Logger.log("[PILOTE] Rappels impossibles : " + e.message); }
+  Logger.log("=== CYCLE PILOTE : " + clos + " clos, " + invites + " invité(s), " + relances + " relance(s), " + rappels + " rappel(s) ===");
 }
 
 /**
@@ -363,4 +655,40 @@ function saasPiloteCycleTester() {
   }
   Logger.log("");
   Logger.log("=== RÉSULTAT : " + ok + " contrôle(s) réussi(s), " + ko + " échec(s) ===");
+}
+
+/**
+ * TEST DES TEXTES (LOT E-MAILS) — aucun e-mail, aucune écriture : utilisable en production.
+ * Vérifie les 8 e-mails : texte et HTML présents, saisies du visiteur neutralisées, boutons attendus.
+ * À exécuter depuis SaaS_26_PiloteCycle.gs : saasPiloteTesterTextes
+ */
+function saasPiloteTesterTextes() {
+  let echecs = 0;
+  const d = { nom: "<b>Awa</b>", entreprise: "BTP & <i>Co</i>", email: "a@b.cm", secteur: "BTP" };
+  const lien = "https://exemple.cm/#confirmer=" + "a".repeat(64);
+  const cas = [
+    ["Accusé de réception", saasPiloteTexteConfirmation(d), "Voir les avis ouverts"],
+    ["Lien de confirmation", saasPiloteTexteLien(d, lien, 30), 'href="' + lien + '"'],
+    ["Liste d'attente", saasPiloteTexteAttente(d), "Voir les avis ouverts"],
+    ["Fin d'essai", saasPiloteTexteFinEssai(d, "contact@exemple.cm"), 'href="mailto:contact@exemple.cm?subject='],
+    ["Fin d'essai sans adresse", saasPiloteTexteFinEssai(d, ""), "répondez simplement"],
+    ["Bienvenue", saasPiloteTexteBienvenue(d, new Date(2027, 0, 30, 14, 0), "https://exemple.cm/#acces=abc"), 'href="https://exemple.cm/#acces=abc"'],
+    ["Bienvenue sans lien personnel", saasPiloteTexteBienvenue(d, null, ""), "Compléter mon profil"],
+    ["Relance de confirmation", saasPiloteTexteRelance(d, lien), 'href="' + lien + '"'],
+    ["Rappel de fin d'essai", saasPiloteTexteRappel(d, new Date(2027, 0, 30, 14, 0), 5, "contact@exemple.cm"), "30 janvier 2027"],
+    ["Pièce à renouveler", saasAlerteCoffreFortEmail_(d.entreprise, "CNPS", "A_RENOUVELER"), "Ouvrir mon espace"],
+    ["Pièce expirée", saasAlerteCoffreFortEmail_(d.entreprise, "ANR", "EXPIRE"), "a expiré"],
+    ["Pièce de type inconnu", saasAlerteCoffreFortEmail_(d.entreprise, "<img src=x>", "EXPIRE"), "pièce administrative"]
+  ];
+  cas.forEach(function (c) {
+    const m = c[1];
+    const ok = !!m.sujet && m.sujet.length <= 70 && m.html.indexOf(c[2]) !== -1 && m.texte.indexOf("Market Advisor CM") !== -1 &&
+      !/<(b>Awa|i>Co|img)/.test(m.html) && !/undefined|\[object/.test(m.html + m.texte + m.sujet);
+    Logger.log((ok ? "✅ " : "❌ ") + c[0] + " : « " + m.sujet + " »");
+    if (!ok) echecs++;
+  });
+  const confirmation = saasPiloteTexteLien(d, lien, 30).texte;
+  if (confirmation.indexOf(lien) === -1) { echecs++; Logger.log("❌ Version texte sans le lien de confirmation"); }
+  if (saasPiloteTexteFinEssai(d, "contact@exemple.cm").html.indexOf("Ouvrir mon espace") !== -1) { echecs++; Logger.log("❌ Fin d'essai : lien de connexion affiché"); }
+  Logger.log(echecs === 0 ? "🟢 Les e-mails sont conformes. Aucun envoi." : "🔴 " + echecs + " échec(s).");
 }

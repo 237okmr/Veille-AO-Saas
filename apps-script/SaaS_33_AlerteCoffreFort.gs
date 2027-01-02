@@ -86,21 +86,30 @@ function saasAlerteCoffreFortDetecter_(options) {
   return { ok: true, simulation: simulation, detectes: candidats.length, candidats: candidats };
 }
 
-/** Texte simple et distinct du gabarit des alertes d'avis (EnvoiEmails.gs n'est pas touché). */
-function saasAlerteCoffreFortCorpsEmail_(nom, typePiece, statut) {
+/** E-mail « pièce à renouveler » (cadre commun de EnvoiEmails.gs). Fonction pure : aucun envoi, aucune écriture. */
+function saasAlerteCoffreFortEmail_(nom, typePiece, statut) {
   const libelles = {
-    ANR: "Attestation de Non-Redevance (ANR)",
-    CNPS: "Attestation CNPS",
-    REGISTRE_COMMERCE: "Registre de commerce",
-    DOMICILIATION_BANCAIRE: "Attestation de domiciliation bancaire"
+    ANR: "attestation de non-redevance (ANR)",
+    CNPS: "attestation CNPS",
+    REGISTRE_COMMERCE: "registre de commerce",
+    DOMICILIATION_BANCAIRE: "attestation de domiciliation bancaire"
   };
-  const libellePiece = libelles[typePiece] || typePiece;
-  const libelleStatut = (statut === "EXPIRE") ? "a expiré" : "arrive à expiration dans moins de 30 jours";
-
-  return "Bonjour " + nom + ",\n\n" +
-    "Nous vous informons que votre pièce « " + libellePiece + " » " + libelleStatut + ".\n" +
-    "Merci de la renouveler et de nous transmettre la nouvelle version dès que possible, afin de ne pas retarder le montage de vos futurs dossiers d'appel d'offres.\n\n" +
-    "Cordialement,\nMarket Advisor CM";
+  const piece = libelles[typePiece] || "pièce administrative (" + typePiece + ")";
+  const majuscule = piece.charAt(0).toUpperCase() + piece.slice(1);
+  const expire = statut === "EXPIRE";
+  return eeComposerEmail({
+    sujet: majuscule + (expire ? " : date de validité dépassée" : " : à renouveler sous 30 jours"),
+    apercu: "Une pièce expirée peut retarder votre prochain dossier.",
+    titre: "Votre " + piece + (expire ? " a expiré" : " expire bientôt"),
+    blocs: [
+      "Bonjour,",
+      "Pour " + nom + ", la pièce « " + majuscule + " » " + (expire ? "a expiré." : "arrive à expiration dans moins de 30 jours."),
+      "Renouvelez-la dès maintenant, puis envoyez-nous la nouvelle version en réponse à cet e-mail, pour ne pas retarder vos prochains dossiers d'appel d'offres.",
+      { bouton: "Ouvrir mon espace", url: saasLienUrlBase() + "/client" },
+      { petit: "Vos pièces et leurs dates sont dans la rubrique « Mes pièces »." }
+    ],
+    raison: "Vous recevez cet e-mail parce que nous suivons la validité de vos pièces administratives."
+  });
 }
 
 /**
@@ -130,15 +139,14 @@ function saasAlerteCoffreFortEnvoyer_(options) {
     const email = data[i][idx.EMAIL_DESTINATAIRE];
     const typePiece = data[i][idx.TYPE_PIECE];
     const statut = data[i][idx.STATUT_PIECE];
-    const sujet = "Market Advisor CM — pièce administrative à renouveler";
-    const corps = saasAlerteCoffreFortCorpsEmail_(nom, typePiece, statut);
+    const mail = saasAlerteCoffreFortEmail_(nom, typePiece, statut);
 
     if (simulation) {
-      simules.push({ email: email, sujet: sujet });
+      simules.push({ email: email, sujet: mail.sujet });
       continue;
     }
 
-    MailApp.sendEmail(email, sujet, corps);
+    MailApp.sendEmail(email, mail.sujet, mail.texte, saasPiloteOptionsMail_(mail));
     feuille.getRange(i + 1, idx.STATUT_ENVOI + 1).setValue("ENVOYE");
     feuille.getRange(i + 1, idx.DATE_ENVOI + 1).setValue(new Date());
     envoyes++;

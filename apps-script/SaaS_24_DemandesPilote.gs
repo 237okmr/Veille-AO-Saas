@@ -1,7 +1,7 @@
 // >>> FICHIER : SaaS_24_DemandesPilote.gs <<< (à coller dans l'onglet du même nom)
 /**
  * ============================================================================
- * SAAS — DEMANDES D'ACCÈS PILOTE (V1.1 — LOT PIL2 : confirmation au prospect)
+ * SAAS — DEMANDES D'ACCÈS PILOTE (V1.2 — LOT E-MAILS : nouvelle présentation)
  * ============================================================================
  * Route publique POST /public/pilote : enregistre la demande d'une entreprise
  * dans l'onglet DEMANDES_PILOTE (append-only, jamais de suppression de ligne)
@@ -274,18 +274,18 @@ function saasPiloteNotifierAdmin(idDemande, d) {
  * @return {Object} { sujet, texte, html }
  */
 function saasPiloteTexteConfirmation(d) {
-  const sujet = "Market Advisor CM : votre demande d'accès pilote est bien reçue";
-  const texte =
-    "Bonjour " + d.nom + ",\n\n" +
-    "Nous avons bien reçu votre demande d'accès pilote pour " + d.entreprise + ". Merci de votre confiance.\n\n" +
-    "Nous la lisons personnellement et nous vous répondons sous 48 heures ouvrées, à cette adresse. " +
-    "Pour calibrer votre veille, tenez prêts votre activité précise (secteur indiqué : " + d.secteur + "), " +
-    "les régions qui vous intéressent et la fourchette de montants visée.\n\n" +
-    "Si vous n'avez rien reçu d'ici là, répondez simplement à ce message.\n\n" +
-    "L'équipe Market Advisor CM";
-  const html = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a;line-height:1.5">' +
-    texte.split("\n\n").map(function (par) { return "<p>" + saasPiloteEchapper(par) + "</p>"; }).join("") + "</div>";
-  return { sujet: sujet, texte: texte, html: html };
+  return eeComposerEmail({
+    sujet: "Nous avons bien reçu votre demande",
+    apercu: "Réponse sous 48 heures ouvrées.",
+    titre: "Votre demande est bien reçue",
+    blocs: [
+      "Bonjour " + d.nom + ",",
+      "Nous vous répondons sous 48 heures ouvrées au sujet de votre accès pilote pour " + d.entreprise + ".",
+      { liste: "Pour régler votre veille, préparez :", points: ["votre activité précise (secteur indiqué : " + (SAAS_PILOTE_LIBELLES_SECTEUR[d.secteur] || d.secteur) + ") ;", "les régions qui vous intéressent ;", "la fourchette de montants visée."] },
+      { bouton: "Voir les avis ouverts", url: saasLienUrlBase() }
+    ],
+    raison: SAAS_PILOTE_RAISON_DEMANDE
+  });
 }
 
 /**
@@ -297,7 +297,7 @@ function saasPiloteConfirmerProspect(d) {
     if (!saasEmailValide(d.email)) return "ADRESSE_INVALIDE";
     if (MailApp.getRemainingDailyQuota() < SAAS_PILOTE_QUOTA_MINIMUM) return "QUOTA";
     const m = saasPiloteTexteConfirmation(d);
-    GmailApp.sendEmail(d.email, m.sujet, m.texte, { htmlBody: m.html, name: "Market Advisor CM" });
+    GmailApp.sendEmail(d.email, m.sujet, m.texte, saasPiloteOptionsMail_(m));
     return "ENVOYÉ";
   } catch (err) {
     Logger.log("[PILOTE] Échec confirmation prospect : " + err.message);

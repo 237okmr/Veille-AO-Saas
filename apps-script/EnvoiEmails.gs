@@ -1,8 +1,15 @@
 // >>> FICHIER : EnvoiEmails.gs <<< (à coller dans l'onglet du même nom)
 /**
  * ============================================================================
- * SCRIPT 3 : DISTRIBUTION DES ALERTES V7.8
+ * SCRIPT 3 : DISTRIBUTION DES ALERTES V8.0
  * ============================================================================
+ * Nouveauté V8.0 (LOT E-MAILS) : nouvelle présentation, validée sur maquette. Expéditeur
+ * « Market Advisor CM », bouton vers la plateforme en haut, 3 cartes puis des lignes courtes,
+ * marchés attribués à part (décision et communiqué d'un même marché sur une ligne), titres
+ * courts, nom du classeur masqué en production. Choix des avis, ordre, plafond de 15,
+ * statuts, liens personnels et appels IA inchangés.
+ * Tests sans envoi ni écriture : eeTesterRenduEmailSansEnvoi(), eeTesterGabaritFileReelle().
+ *
  * Nouveauté V7.8 (LOT ORDRE) : dans l'e-mail, les marchés ouverts passent d'abord, par
  * date limite croissante (à égalité, le meilleur score), puis les marchés attribués, par
  * score. Avant, seuls les avis à 3 jours ou moins passaient devant : un marché proche de
@@ -131,95 +138,462 @@ function eeConstruireBandeauEnv(env) {
     </div>`;
 }
 
+/** V8.0 — Paragraphe et ligne d'aide : styles en ligne, seuls compris par toutes les messageries. */
+const EE_POLICE = "font-family:Arial,Helvetica,sans-serif;";
+const EE_VERT = "#00695c";
+const EE_NOM_EXPEDITEUR = "Market Advisor CM";
+const EE_NB_CARTES = 3;
+const EE_MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const EE_JOURS_SEMAINE = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+
 /**
- * Construit le pied de page avec traçabilité de la source.
+ * V8.0 — Jour (AAAA-MM-JJ, heure de Douala) où l'e-mail prévient du changement de présentation et
+ * d'expéditeur. Vide : aucun message. À remplir à la mise en production avec la date du premier envoi.
  */
-function eeConstruirePiedEnv(env, emailReplyTo) {
-  return `
-    <div style="text-align: center; font-size: 11px; color: #94a3b8; padding: 12px;">
-      Plateforme automatisée d'intelligence économique | Pour toute question : ${eeEchapper(emailReplyTo)}<br>
-      <span style="font-size: 10px; color: #cbd5e1;">
-        Source : ${eeEchapper(env.nomFichier)} — Environnement : ${eeEchapper(env.libelle)}
-      </span>
-    </div>`;
+const EE_DATE_ANNONCE = "2027-01-01";
+
+function eeParagraphe(html) {
+  return `<p style="${EE_POLICE}font-size:16px;line-height:1.55;color:#0f172a;margin:0 0 16px">${html}</p>`;
+}
+
+function eePetitTexte(html) {
+  return `<p style="${EE_POLICE}font-size:14px;line-height:1.5;color:#475569;margin:0 0 16px">${html}</p>`;
+}
+
+function eeIntertitre(texte) {
+  return `<h3 style="${EE_POLICE}font-size:18px;line-height:1.3;color:#0f172a;margin:26px 0 10px">${eeEchapper(texte)}</h3>`;
+}
+
+/** Bouton pleine largeur. href doit déjà être sûr et échappé. */
+function eeBouton(libelle, href) {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 12px"><tr><td bgcolor="${EE_VERT}" style="background:${EE_VERT};border-radius:8px;text-align:center"><a href="${href}" style="${EE_POLICE}display:block;color:#ffffff;text-decoration:none;font-size:17px;font-weight:bold;padding:14px 18px">${eeEchapper(libelle)}</a></td></tr></table>`;
+}
+
+/** « 1 marché ouvert », « 9 marchés ouverts ». */
+function eePluriel(n, singulier, pluriel) {
+  return n + " " + (n > 1 ? pluriel : singulier);
+}
+
+/** Adresse publique de la plateforme (réglage de SaaS_02_Auth.gs), déjà échappée. */
+function eeAdressePlateforme() {
+  let base = "";
+  try { if (typeof saasLienUrlBase === "function") base = saasLienUrlBase(); } catch (e) {}
+  return eeLienSur(base) || "https://market-advisor.ai.studio";
+}
+
+// ---------------------------------------------------------------------------
+// V8.0 — TITRES, ACHETEURS, RÉGIONS (mêmes règles que src/utils/accueilAvis.ts)
+// ---------------------------------------------------------------------------
+
+const EE_TITRE_LONGUEUR_MAX = 110;
+const EE_TITRE_ORPHELINS = /(?:\s+(?:dans|en|et|de|du|des|les?|la|l|d|à|au|aux|pour|sur|par|the|of|to|in|for|and))+$/i;
+const EE_REGIONS = ["Adamaoua", "Centre", "Est", "Extrême-Nord", "Littoral", "Nord", "Nord-Ouest", "Ouest", "Sud", "Sud-Ouest"];
+const EE_AUTORITES = {
+  MINTP: "Ministère des Travaux publics", MINSANTE: "Ministère de la Santé publique", MINFI: "Ministère des Finances",
+  MINDDEVEL: "Ministère de la Décentralisation et du Développement local", MINHDU: "Ministère de l'Habitat et du Développement urbain",
+  MINFOF: "Ministère des Forêts et de la Faune", MINCOMMERCE: "Ministère du Commerce"
+};
+const EE_ACCENTS = [
+  ["rehabilitation", "réhabilitation"], ["amenagement", "aménagement"], ["equipement", "équipement"], ["controle", "contrôle"],
+  ["etude", "étude"], ["execution", "exécution"], ["realisation", "réalisation"], ["batiment", "bâtiment"], ["region", "région"],
+  ["ministere", "ministère"], ["societe", "société"], ["reseau", "réseau"], ["developpement", "développement"], ["numerique", "numérique"],
+  ["geotechnique", "géotechnique"], ["chaussee", "chaussée"], ["troncon", "tronçon"], ["metier", "métier"], ["mobilite", "mobilité"],
+  ["maitrise", "maîtrise"], ["education", "éducation"], ["ecosysteme", "écosystème"], ["electrification", "électrification"],
+  ["departement", "département"], ["foret", "forêt"], ["generale", "générale"], ["materiel", "matériel"], ["vehicule", "véhicule"]
+].map(function (p) { return [new RegExp("(^|[^a-zà-ÿ])" + p[0] + "(?=[sx]?(?:[^a-zà-ÿ]|$))", "g"), "$1" + p[1]]; });
+
+/** Minuscules, sans accents, espaces simples : sert seulement à comparer deux textes. */
+function eeNormaliser(texte) {
+  return String(texte || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’`]/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function eeRegionLisible(region) {
+  const r = eeNormaliser(region);
+  return EE_REGIONS.filter(function (x) { return eeNormaliser(x) === r; })[0] || "";
+}
+
+function eeAutoriteLisible(autorite) {
+  const a = String(autorite || "").replace(/\s+/g, " ").trim();
+  return EE_AUTORITES[a] || a.replace(/\(([a-z]{2,8})\)$/, function (m, x) { return "(" + x.toUpperCase() + ")"; });
+}
+
+/** Remet en minuscules un titre écrit en capitales, en gardant sigles, codes et noms de lieux. */
+function eeSansCapitales(t) {
+  const lettres = t.replace(/[^A-Za-zÀ-ÿ]/g, "");
+  const capitales = lettres.replace(/[^A-ZÀ-ÖØ-Þ]/g, "");
+  if (!lettres || capitales.length / lettres.length < 0.6) return t;
+  const sigles = {};
+  for (const m of t.matchAll(/\(([A-ZÀ-Þ][A-ZÀ-Þ0-9-]{1,11})\)/g)) sigles[m[1]] = true;
+  const lieu = /((?:communes?|villes?|départements?|régions?|arrondissements?|localités?|quartier|lieu-dit)\s+(?:de\s+la\s+|de\s+l['’]\s*|de\s+|du\s+|d['’]\s*)?)([a-zà-ÿ][a-zà-ÿ-]+)/g;
+  let s = t.toLowerCase();
+  EE_ACCENTS.forEach(function (a) { s = s.replace(a[0], a[1]); });
+  s = s.replace(/(^|\s)a(?=\s+(?:la|l['’]|usage|bons)(?:[^a-zà-ÿ]|$))/g, "$1à").replace(lieu, function (m, avant, nom) {
+    return avant + nom.split("-").map(function (x) { return x.charAt(0).toUpperCase() + x.slice(1); }).join("-");
+  });
+  s = s.replace(/[a-zà-ÿ]*\d[a-zà-ÿ0-9]*/g, function (m) { return m.toUpperCase(); });
+  Object.keys(sigles).forEach(function (g) {
+    s = s.replace(new RegExp("(^|[^a-zà-ÿ])" + g.toLowerCase() + "(?![a-zà-ÿ])", "g"), "$1" + g);
+  });
+  return s.replace(/\bcameroun\b/g, "Cameroun");
 }
 
 /**
- * LOT S1a — Construit la carte HTML d'un dossier. Tout texte externe est échappé ;
- * un lien n'est affiché que s'il est sûr (http/https propre).
- * @param {Object} d { score, numeroAvis, idAO, motif, details: { ... } }
+ * Deux cas que la règle du site ne traite pas : avis anglais avec « CONTRACT TITLE: », et décision ou
+ * communiqué d'attribution (l'objet vient après « relatif à », sinon après « pour »).
  */
-function eeConstruireCarteDossier(d) {
-  const ao = d.details || {};
-  const dateAffichee = (ao.dateLimite || "Non précisée").toString().replace(/^[']/, "");
+function eeObjetDuTitre(t) {
+  const contrat = t.match(/\bCONTRACT TITLE\s*:\s*(.{15,})$/i);
+  if (contrat) return contrat[1];
+  if (!/^(?:d[ée]cision|communiqu[ée]|publication des r[ée]sultats|avis d['’]attribution)(?![a-zà-ÿ])/i.test(t)) return t;
+  const objet = t.match(/\srelati(?:f|ve)s?\s+(?:à|a|au|aux)\s+(.{15,})$/i) || t.match(/\spour\s+(.{15,})$/i);
+  return objet ? objet[1].replace(/^l['’]\s*(?=avis\b|appel\b)/i, "") : t;
+}
 
-  let etiquetteDateLimite = "";
-  if (ao.typePublication === "Attribution" || dateAffichee.includes("N/A")) {
-    etiquetteDateLimite = `<span style="color: #2e7d32; font-weight: bold;">Opportunité de sous-traitance</span> (Attribution récente)`;
-  } else if (dateAffichee.includes("Estimée") || dateAffichee.startsWith("~")) {
-    etiquetteDateLimite = `<span style="color: #d97706; font-weight: bold;">Date limite estimée :</span> ${eeEchapper(dateAffichee)}`;
-  } else {
-    etiquetteDateLimite = `<strong>Date limite :</strong> ${eeEchapper(dateAffichee)}${genererBadgeEcheance(dateAffichee)}`;
+/** Titre court : retire l'en-tête administratif, les mentions de fin et les capitales. */
+function eeTitreCourt(titreOfficiel) {
+  const origine = String(titreOfficiel || "").replace(/\s+/g, " ").trim();
+  // La base coupe les titres à 250 caractères, parfois en plein mot : ce dernier mot est retiré plus bas
+  const coupeSource = String(titreOfficiel || "").length >= 250;
+  let t = eeObjetDuTitre(origine
+    .split(/\s*(?:-{4,}|MO\/AC\s*:|\bFINANCEMENT\s*:|\bType\s*:\s*Ap)/)[0]
+    .replace(/^\p{Lu}[\p{L}' -]{2,25} – (?=\p{Lu}[^–]* – )/u, "")
+    .trim());
+  if (/^(?:dossier\b|avis\b|appel\b|open\b|internal\b|sélection\b|consultation\b|demande de cotation\b|n\s*[°o0]\s*[\dA-Z])/i.test(t)) {
+    const objet = t.match(/(?:^|[\s,\d_])(?:pour|relati(?:f|ve)s?\s+(?:à|a|au|aux)|portant(?:\s+sur)?|en vue d(?:e|u|es)|for)\s+(?=\S)/i);
+    if (objet && objet.index !== undefined) {
+      const reste = t.slice(objet.index + objet[0].length).trim();
+      if (reste.length >= 15) t = reste;
+    }
   }
+  if (coupeSource && origine.slice(-t.length) === t) {
+    const entier = t.replace(/[\s,;:.–-]*\S+$/, "").replace(EE_TITRE_ORPHELINS, "");
+    t = entier.length >= 20 ? entier + "…" : origine;   // trop peu de mots utiles : titre officiel
+  }
+  t = eeSansCapitales(t)
+    .replace(/^[\s,;:.–-]+/, "")
+    .replace(/(?:\s*,)+/g, ",")
+    .replace(/^(?:l['’]\s*(?:ex[ée]cution|r[ée]alisation)|la\s+r[ée]alisation)\s+(?:des|de)\s+(?=travaux|études|etudes)/i, "")
+    .replace(/^(?:les?|la|the)\s+|^l['’]\s*/i, "")
+    .replace(/[\s,;:.–-]+$/, "")
+    .trim();
+  if (t.length < 12) t = origine;
+  const sansOrphelin = t.replace(EE_TITRE_ORPHELINS, "");
+  if (sansOrphelin !== t) t = sansOrphelin + "…";
+  if (t.length > EE_TITRE_LONGUEUR_MAX) {
+    const coupe = t.slice(0, EE_TITRE_LONGUEUR_MAX);
+    t = coupe.slice(0, Math.max(coupe.lastIndexOf(" "), 60)).replace(/[\s,;:.–-]+$/, "").replace(EE_TITRE_ORPHELINS, "") + "…";
+  }
+  t = t.replace(/[\s,;:.–-]+…$/, "…");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
 
+/** « 85 000 000 FCFA », ou "" si le montant n'est pas publié. */
+function eeMontantLisible(montant) {
+  if (typeof montant === "number") return montant > 0 ? String(Math.round(montant)).replace(/\B(?=(\d{3})+$)/g, "\u00A0") + "\u00A0FCFA" : "";
+  const m = String(montant || "").trim();
+  return /\d/.test(m) ? m.replace(/\s+/g, "\u00A0") : "";   // espaces insécables : jamais coupé en fin de ligne
+}
+
+/**
+ * V8.0 — Date limite prête à afficher. Une date sans heure n'affiche jamais d'heure (règle V7.7).
+ * @return {{courte:string, longue:string, dans:string, jours:number, estimee:boolean}|null}
+ */
+function eeDateLisible(dateLimite, maintenant) {
+  const d = eeEcheance(dateLimite);
+  if (!d) return null;
+  const ref = maintenant || new Date();
+  const jours = Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) -
+                            Date.UTC(ref.getFullYear(), ref.getMonth(), ref.getDate())) / 86400000);
+  const avecHeure = !(d.getHours() === 23 && d.getMinutes() === 59) && !(d.getHours() === 0 && d.getMinutes() === 0);
+  const courte = (d.getDate() === 1 ? "1er" : d.getDate()) + " " + EE_MOIS[d.getMonth()] + (jours > 180 ? " " + d.getFullYear() : "");
+  const heure = avecHeure ? " à " + d.getHours() + " h" + (d.getMinutes() ? " " + ("0" + d.getMinutes()).slice(-2) : "") : "";
+  return {
+    courte: courte,
+    longue: EE_JOURS_SEMAINE[d.getDay()] + " " + courte + heure,
+    dans: jours <= 0 ? "aujourd'hui" : (jours === 1 ? "demain" : "dans " + jours + " jours"),
+    jours: jours,
+    estimee: /~|estim/i.test(String(dateLimite))
+  };
+}
+
+/** Acheteur, avec la région quand elle est connue et pas déjà dans le nom. */
+function eeAcheteurLisible(ao) {
+  const nom = eeAutoriteLisible(ao.maitreOuvrage) || "Acheteur non précisé";
+  const region = eeRegionLisible(ao.region);
+  return region && eeNormaliser(nom).indexOf(eeNormaliser(region)) === -1 ? nom + ", " + region : nom;
+}
+
+function eeNoteLisible(score) {
+  return (Number(score) || 0).toFixed(1).replace(".", ",") + " sur 5";
+}
+
+// ---------------------------------------------------------------------------
+// V8.0 — BLOCS DE L'E-MAIL
+// ---------------------------------------------------------------------------
+
+/**
+ * Carte détaillée d'un marché ouvert. Tout texte externe est échappé ; un lien n'est affiché que s'il est sûr.
+ * @param {Object} d { score, idAO, motif, details: { ... } }
+ */
+function eeConstruireCarteDossier(d, maintenant) {
+  const ao = d.details || {};
+  const date = eeDateLisible(ao.dateLimite, maintenant);
+  const montant = eeMontantLisible(ao.montant);
   const lienDetail = eeLienSur(ao.lienDetail);
   const lienDAO = eeLienSur(ao.lienDAO);
+
+  let echeance = "Date limite non précisée";
+  if (date && date.estimee) echeance = "Date limite estimée : " + date.courte + ", à vérifier dans le dossier";
+  else if (date) echeance = "À rendre " + (date.jours <= 0 ? "aujourd'hui, " + date.longue : "le " + date.longue + ", " + date.dans);
+  const couleur = date && date.jours <= 7 ? "#b3261e" : "#0f172a";
+
   const boutonDetail = lienDetail
-    ? `<a href="${lienDetail}" style="background-color: #0f766e; color: #ffffff; text-decoration: none; padding: 6px 12px; font-size: 12px; border-radius: 4px; font-weight: bold; margin-right: 8px; display: inline-block;">Consulter l'avis</a>`
-    : "";
+    ? `<a href="${lienDetail}" style="display:inline-block;background:#e6f4f1;color:${EE_VERT};font-size:16px;font-weight:bold;text-decoration:none;padding:12px 16px;border-radius:8px;margin:0 8px 8px 0">Lire l'avis</a>` : "";
   const boutonDAO = lienDAO
-    ? `<a href="${lienDAO}" style="background-color: #f1f5f9; color: #0f766e; text-decoration: none; padding: 6px 12px; font-size: 12px; border-radius: 4px; font-weight: bold; border: 1px solid #cbd5e1; display: inline-block;">Télécharger le DAO</a>`
-    : "";
+    ? `<a href="${lienDAO}" style="display:inline-block;color:${EE_VERT};font-size:16px;font-weight:bold;text-decoration:underline;padding:12px 4px">Télécharger le DAO</a>` : "";
 
   return `
-      <div style="border: 1px solid #e2e8f0; border-left: 4px solid #0f766e; border-radius: 6px; padding: 14px; margin-bottom: 14px; background-color: #ffffff;">
-        <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
-          <span style="background-color: #f1f5f9; color: #475569; font-size: 11px; font-weight: bold; padding: 2px 8px; border-radius: 4px;">${eeEchapper(ao.procedure || "Marché Public")}</span>
-          <span style="color: #0f766e; font-weight: bold; font-size: 13px;">Score: ${(Number(d.score) || 0).toFixed(1)}/5</span>
-        </div>
-        <div style="font-size: 12px; color: #64748b; margin-bottom: 4px;">RÉF : ${eeEchapper(d.numeroAvis || d.idAO)}</div>
-        <div style="font-size: 14px; font-weight: bold; color: #0f172a; margin-bottom: 8px; line-height: 1.4;">${eeEchapper(ao.titre || "Avis de marché public")}</div>
-        <div style="font-size: 12px; color: #334155; margin-bottom: 8px; font-style: italic; background-color: #f8fafc; padding: 6px; border-radius: 4px;">
-          <strong>Pertinence IA :</strong> ${eeEchapper(d.motif || "Sélectionné pour vos compétences.")}
-        </div>
-        <div style="font-size: 12px; color: #334155; margin-bottom: 4px;">
-          <strong>Maître d'ouvrage :</strong> ${eeEchapper(ao.maitreOuvrage || "Non précisé")} | <strong>Région :</strong> ${eeEchapper(ao.region || "Nationale")}
-        </div>
-        <div style="font-size: 12px; color: #334155; margin-bottom: 8px;">
-          <strong>Montant :</strong> ${eeEchapper(ao.montant || "Non précisé")} | ${etiquetteDateLimite}
-        </div>
-        <div style="margin-top: 10px;">
-          ${boutonDetail}
-          ${boutonDAO}
-        </div>
-      </div>`;
+<div style="${EE_POLICE}border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:0 0 14px;background:#ffffff">
+<div style="font-size:15px;line-height:1.4;font-weight:bold;color:${couleur};margin-bottom:6px">${eeEchapper(echeance)}</div>
+<div style="font-size:17px;line-height:1.35;font-weight:bold;color:#0f172a;margin-bottom:8px">${eeEchapper(eeTitreCourt(ao.titre) || "Avis de marché public")}</div>
+<div style="font-size:15px;line-height:1.5;color:#334155">${eeEchapper(eeAcheteurLisible(ao))}<br>${montant ? "Montant : <b>" + eeEchapper(montant) + "</b>" : "Montant non publié"}<br>Pertinence : <b>${eeNoteLisible(d.score)}</b>. ${eeEchapper(d.motif || "Sélectionné pour vos compétences.")}</div>
+<div style="margin-top:12px">${boutonDetail}${boutonDAO}</div>
+</div>`;
+}
+
+/** Ligne courte : titre (lien si l'adresse est sûre), puis un détail déjà échappé. */
+function eeConstruireLigne(titre, url, detailHtml) {
+  const lien = eeLienSur(url);
+  const style = "display:block;font-size:16px;line-height:1.35;font-weight:bold;text-decoration:none;color:";
+  const tete = lien ? `<a href="${lien}" style="${style}${EE_VERT}">${eeEchapper(titre)}</a>` : `<span style="${style}#0f172a">${eeEchapper(titre)}</span>`;
+  return `<div style="${EE_POLICE}border-top:1px solid #e2e8f0;padding:13px 0">${tete}<div style="font-size:14px;line-height:1.5;color:#475569;margin-top:3px">${detailHtml}</div></div>`;
+}
+
+function eeConstruireLigneOuverte(d, maintenant) {
+  const ao = d.details || {};
+  const date = eeDateLisible(ao.dateLimite, maintenant);
+  const quand = !date ? "Date non précisée" : (date.estimee ? "vers le " + date.courte : date.courte);
+  const suite = [eeAcheteurLisible(ao), eeMontantLisible(ao.montant), eeNoteLisible(d.score)].filter(String).map(eeEchapper);
+  return eeConstruireLigne(eeTitreCourt(ao.titre) || "Avis de marché public", ao.lienDetail,
+    `<b style="color:#0f172a">${eeEchapper(quand)}</b> · ${suite.join(" · ")}`);
+}
+
+/** « DECISION », « COMMUNIQUE » ou "" d'après l'adresse de l'avis ARMP. */
+function eeTypeAttribution(d) {
+  const u = String((d.details || {}).lienDetail || "");
+  return /type_publication=DEC-ATTR\b/i.test(u) ? "DECISION" : (/type_publication=COMM\b/i.test(u) ? "COMMUNIQUE" : "");
 }
 
 /**
- * LOT S1a — Construit le corps complet de l'e-mail. Le nom du client est échappé ;
- * bandeauEnv, blocResume, cartesHtml et noteAutres sont du HTML déjà construit
- * (et déjà échappé) par les fonctions ci-dessus.
+ * Regroupe, à l'affichage seulement, la décision et le communiqué d'un même marché : même titre, même
+ * acheteur, et une seule publication de chaque type. Tout le reste garde sa propre ligne.
+ * @return {Array<Array<Object>>} groupes de 1 ou 2 dossiers, décision en tête
  */
-function eeConstruireCorpsEmail(p) {
+function eeRegrouperAttributions(dossiers) {
+  const groupes = [];
+  dossiers.forEach(function (d) {
+    const ao = d.details || {};
+    const type = eeTypeAttribution(d);
+    const cle = eeNormaliser(eeTitreCourt(ao.titre)).replace(/^(?:realisation|execution) (?:des|de|du) /, "") + "|" + eeNormaliser(ao.maitreOuvrage);
+    const jumeau = type && ao.titre && ao.maitreOuvrage ? groupes.filter(function (g) {
+      return g.cle === cle && g.dossiers.length === 1 && g.type && g.type !== type;
+    })[0] : null;
+    if (!jumeau) { groupes.push({ cle: cle, type: type, dossiers: [d] }); return; }
+    if (type === "DECISION") jumeau.dossiers.unshift(d); else jumeau.dossiers.push(d);
+  });
+  return groupes.map(function (g) { return g.dossiers; });
+}
+
+function eeConstruireLigneAttribuee(groupe) {
+  const premier = groupe[0].details || {};
+  // Le montant de la décision passe avant celui du communiqué ; le titre le moins abîmé est gardé.
+  const montant = groupe.map(function (d) { return eeMontantLisible((d.details || {}).montant); }).filter(String)[0] || "";
+  const capitales = function (t) { return t.replace(/[^A-ZÀ-Þ]/g, "").length; };
+  const titre = groupe.map(function (d) { return eeTitreCourt((d.details || {}).titre); })
+    .sort(function (a, b) { return capitales(b) - capitales(a); })[0] || "Marché attribué";
+  let detail = [eeAcheteurLisible(premier), montant].filter(String).map(eeEchapper).join(" · ");
+  if (groupe.length === 2) {
+    const liens = [["la décision", groupe[0]], ["le communiqué", groupe[1]]].map(function (x) {
+      const u = eeLienSur((x[1].details || {}).lienDetail);
+      return u ? `<a href="${u}" style="color:${EE_VERT};font-weight:bold;text-decoration:underline">Lire ${x[0]}</a>` : "";
+    }).filter(String);
+    detail += "<br>" + liens.join(" · ");
+  }
+  return eeConstruireLigne(titre, groupe.length === 2 ? "" : premier.lienDetail, detail);
+}
+
+/**
+ * V8.0 — Renvoi vers la plateforme, selon le lecteur.
+ *  · PERSONNEL : lien à usage unique (e-mail adressé à une seule personne ayant un compte) ;
+ *  · DEMANDE   : pas de compte, réponse déjà rédigée pour demander un accès à l'espace de l'entreprise ;
+ *  · SIMPLE    : adresse du site (administrateur, liens désactivés ou lien personnel indisponible).
+ */
+function eeConstruireBlocAcces(mode, lien, clientNom, emailReplyTo) {
+  const url = lien && lien.url ? eeLienSur(lien.url) : "";
+  if (mode === "PERSONNEL" && url) {
+    return eeBouton("Ouvrir mon espace", url) +
+      eePetitTexte("Lien personnel : une seule utilisation, valable 7 jours. Ne transférez pas cet e-mail.");
+  }
+  const href = eeLienReponse(emailReplyTo, "Demande d'accès à Market Advisor CM",
+    "Bonjour,\n\nJe reçois la veille pour " + clientNom + " et je souhaite un accès à son espace sur la plateforme.\n\nMon nom :\nMa fonction :\n\nMerci.");
+  if (mode === "DEMANDE" && href) {
+    return eeBouton("Demander mon accès", href) +
+      eePetitTexte("Ce bouton ouvre un e-mail déjà rédigé. Il vous reste à l'envoyer.");
+  }
+  return eeBouton("Ouvrir la plateforme", eeAdressePlateforme());
+}
+
+/** Mode d'accès correspondant à un e-mail du plan (eeConstruirePlanEnvoi). */
+function eeModeAcces(envoi) {
+  if (envoi.avecLien) return "PERSONNEL";
+  return envoi.type === "GROUPÉ SANS LIEN" ? "DEMANDE" : "SIMPLE";
+}
+
+/** Réponse déjà rédigée (mailto), échappée pour un attribut href ; "" si l'adresse n'est pas valide. */
+function eeLienReponse(adresse, sujet, corps) {
+  const a = String(adresse || "").trim();
+  if (!/^[^\s@"'<>?&]+@[^\s@"'<>?&]+\.[^\s@"'<>?&]+$/.test(a)) return "";
+  return eeEchapper("mailto:" + a + "?subject=" + encodeURIComponent(sujet) + "&body=" + encodeURIComponent(corps));
+}
+
+/** Pied de page commun. complementHtml est déjà échappé. */
+function eeConstruirePied(raison, complementHtml) {
+  const base = eeAdressePlateforme();
   return `
-    <div style="font-family: Arial, sans-serif; max-width: 680px; margin: 0 auto; color: #0f172a;">
-      <div style="background-color: #0f766e; color: #ffffff; padding: 20px; border-radius: 8px 8px 0 0; text-align: center;">
-        <h2 style="margin: 0; font-size: 20px;">Veille Stratégique des Marchés Publics</h2>
-        <p style="margin: 4px 0 0 0; font-size: 14px;">Sélection exclusive pour ${eeEchapper(p.clientNom)}</p>
-      </div>
-      <div style="padding: 20px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-top: none;">
-        ${p.bandeauEnv}
-        <p style="font-size: 13px; margin-bottom: 12px;">
-          Bonjour,<br>
-          Voici les <strong>${p.nbTop} opportunité(s) prioritaires</strong> sur ${p.nbTotal} détectée(s) pour votre profil.
-        </p>
-        ${p.blocResume}
-        ${p.cartesHtml}
-        ${p.noteAutres}
-        ${p.blocLien || ""}
-      </div>
-      ${eeConstruirePiedEnv(p.env, p.emailReplyTo)}
-    </div>`;
+<div style="${EE_POLICE}background:#f1f5f9;padding:16px 20px;font-size:13px;line-height:1.5;color:#475569">
+${eeEchapper(raison)}<br>
+Une question ? Répondez à cet e-mail.<br>
+<a href="${base}" style="color:${EE_VERT};font-weight:bold;text-decoration:underline">${base.replace(/^https?:\/\//, "")}</a>${complementHtml || ""}
+</div>`;
+}
+
+/** Pied de l'alerte du matin. Le nom du classeur n'apparaît plus qu'en environnement de test. */
+function eeConstruirePiedEnv(env) {
+  return eeConstruirePied("Vous recevez cette alerte parce que votre entreprise est abonnée à la veille des marchés publics.",
+    env.estTest ? "<br>Source : " + eeEchapper(env.nomFichier) + " (" + eeEchapper(env.libelle) + ")" : "");
+}
+
+/** Cadre commun à tous les e-mails clients : aperçu masqué, en-tête, contenu, pied. HTML déjà échappé, sauf l'aperçu. */
+function eeConstruireCadre(apercu, contenuHtml, piedHtml) {
+  return `
+<div style="display:none;max-height:0;overflow:hidden">${eeEchapper(apercu)}</div>
+<div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0">
+<div style="${EE_POLICE}background:${EE_VERT};padding:16px 20px;font-size:19px;font-weight:bold;color:#ffffff">Market Advisor <span style="background:#ffffff;color:${EE_VERT};font-size:13px;padding:2px 6px;border-radius:4px">CM</span></div>
+<div style="padding:24px 20px 10px">
+${contenuHtml}
+</div>
+${piedHtml}
+</div>`;
+}
+
+function eeTitrePrincipal(texte) {
+  return `<h2 style="${EE_POLICE}font-size:23px;line-height:1.25;color:#0f172a;margin:0 0 14px">${eeEchapper(texte)}</h2>`;
+}
+
+/**
+ * Compose un e-mail simple (demande pilote, essai, pièce à renouveler) : version HTML et version texte
+ * à partir des mêmes blocs. Tout est échappé ici. Fonction pure : aucun envoi, aucune écriture.
+ * Blocs : "paragraphe" | { petit } | { bouton, url } | { bouton, reponse } | { liste, points: [] }
+ * @param {Object} p { sujet, apercu, titre, blocs, raison }
+ * @return {{sujet:string, texte:string, html:string}}
+ */
+function eeComposerEmail(p) {
+  const html = [eeTitrePrincipal(p.titre)], texte = [p.titre];
+  p.blocs.filter(Boolean).forEach(function (b) {
+    if (typeof b === "string") { html.push(eeParagraphe(eeEchapper(b))); texte.push(b); }
+    else if (b.petit) { html.push(eePetitTexte(eeEchapper(b.petit))); if (!b.htmlSeulement) texte.push(b.petit); }
+    else if (b.reponse) { html.push(eeBouton(b.bouton, b.reponse)); }
+    else if (b.bouton) {
+      const u = eeLienSur(b.url);
+      if (u) { html.push(eeBouton(b.bouton, u)); texte.push(b.bouton + " : " + b.url); }
+    } else if (b.liste) {
+      html.push(eeParagraphe("<b>" + eeEchapper(b.liste) + "</b><br>" + b.points.map(function (x) { return "• " + eeEchapper(x); }).join("<br>")));
+      texte.push(b.liste + "\n" + b.points.map(function (x) { return "- " + x; }).join("\n"));
+    }
+  });
+  texte.push("L'équipe Market Advisor CM\n" + eeAdressePlateforme());
+  return { sujet: p.sujet, texte: texte.join("\n\n"), html: eeConstruireCadre(p.apercu, html.join("\n").replace(/« /g, "«\u00A0").replace(/ »/g, "\u00A0»"), eeConstruirePied(p.raison)) };
+}
+
+/**
+ * V8.0 — Prépare l'e-mail d'un client : objet et corps. Fonction pure : n'ouvre aucune feuille,
+ * n'envoie rien, n'écrit rien. Les dossiers arrivent déjà triés (eeComparerDossiers) et plafonnés.
+ * @param {Object} p { clientNom, dossiers, nbReportes, resumeIA, env, bandeauEnv, emailReplyTo, maintenant }
+ * @return {{sujet:string, corps:function(string, Object):string, nbOuverts:number, nbAttribues:number}}
+ */
+function eePreparerEmail(p) {
+  const maintenant = p.maintenant || new Date();
+  const ouverts = p.dossiers.filter(function (d) { return !eeEstMarcheAttribue(d); });
+  const attributions = eeRegrouperAttributions(p.dossiers.filter(eeEstMarcheAttribue));
+  const nbO = ouverts.length, nbA = attributions.length;
+  const texteO = eePluriel(nbO, "marché ouvert", "marchés ouverts");
+  const texteA = eePluriel(nbA, "marché attribué", "marchés attribués");
+
+  const premiere = nbO > 0 ? eeDateLisible((ouverts[0].details || {}).dateLimite, maintenant) : null;
+  let sujet = nbO > 0 ? texteO : texteA + " : pistes de sous-traitance";
+  if (premiere) {
+    const quand = premiere.jours <= 1 && !premiere.estimee ? premiere.dans : (premiere.estimee ? "vers le " : "le ") + premiere.courte;
+    sujet += (nbO > 1 ? ", le premier à rendre " : ", à rendre ") + quand;
+  }
+  if (p.env.estTest) sujet = "[TEST] " + sujet;
+
+  const titre = nbO > 0 ? texteO + " pour vous" + (nbA > 0 ? ", " + texteA : "") : texteA + " pour vous";
+  const accroche = nbO > 0 ? eeTitreCourt((ouverts[0].details || {}).titre) : "Des titulaires à contacter pour de la sous-traitance.";
+  const dateJour = EE_JOURS_SEMAINE[maintenant.getDay()] + " " + (maintenant.getDate() === 1 ? "1er" : maintenant.getDate()) + " " + EE_MOIS[maintenant.getMonth()] + " " + maintenant.getFullYear();
+  const jourIso = maintenant.getFullYear() + "-" + ("0" + (maintenant.getMonth() + 1)).slice(-2) + "-" + ("0" + maintenant.getDate()).slice(-2);
+
+  let avis = "";
+  if (nbO > 0) {
+    avis += eeIntertitre("À rendre en premier") +
+      ouverts.slice(0, EE_NB_CARTES).map(function (d) { return eeConstruireCarteDossier(d, maintenant); }).join("");
+    const reste = ouverts.slice(EE_NB_CARTES);
+    if (reste.length > 0) {
+      avis += eeIntertitre(eePluriel(reste.length, "autre marché ouvert", "autres marchés ouverts")) +
+        reste.map(function (d) { return eeConstruireLigneOuverte(d, maintenant); }).join("");
+    }
+  }
+  if (nbA > 0) {
+    avis += eeIntertitre(texteA) +
+      eePetitTexte("Trop tard pour répondre, mais des pistes de sous-traitance auprès des titulaires.") +
+      attributions.map(eeConstruireLigneAttribuee).join("");
+  }
+  if (p.nbReportes > 0) {
+    avis += `<div style="border-top:1px solid #e2e8f0;padding-top:16px">` +
+      eePetitTexte(p.nbReportes > 1 ? p.nbReportes + " autres avis suivront dans vos prochains e-mails." : "1 autre avis suivra dans votre prochain e-mail.") + `</div>`;
+  }
+
+  return {
+    sujet: sujet,
+    nbOuverts: nbO,
+    nbAttribues: nbA,
+    corps: function (mode, lien) {
+      return eeConstruireCorpsEmail({
+        clientNom: p.clientNom,
+        titre: titre,
+        accroche: accroche,
+        dateJour: dateJour,
+        annonce: EE_DATE_ANNONCE !== "" && EE_DATE_ANNONCE === jourIso,
+        bandeauEnv: p.bandeauEnv,
+        resumeIA: p.resumeIA,
+        blocAcces: eeConstruireBlocAcces(mode, lien, p.clientNom, p.emailReplyTo),
+        avisHtml: avis,
+        env: p.env
+      });
+    }
+  };
+}
+
+/** Corps complet. bandeauEnv, blocAcces et avisHtml sont du HTML déjà construit et déjà échappé. */
+function eeConstruireCorpsEmail(p) {
+  return eeConstruireCadre(p.accroche, [
+    p.bandeauEnv || "",
+    p.annonce ? eeParagraphe("Votre veille change de présentation et de nom d'expéditeur : elle arrive désormais de Market Advisor CM.") : "",
+    eeTitrePrincipal(p.titre),
+    eePetitTexte("Sélection du " + p.dateJour + " pour " + eeEchapper(p.clientNom)),
+    p.resumeIA ? eeParagraphe(eeEchapper(p.resumeIA)) : "",
+    p.blocAcces,
+    p.avisHtml
+  ].join("\n"), eeConstruirePiedEnv(p.env));
 }
 
 /**
@@ -499,7 +873,6 @@ function eeExecuterEnvoiInterne(metriques, simulation) {
 
   eeEtatLiens(); // LOT LC1/PIL5 : état des liens de connexion, dans le journal (lecture seule)
 
-  const prefixeSujet = env.estTest ? "[TEST] " : "";
   const bandeauEnv = eeConstruireBandeauEnv(env);
 
   // ------------------------------------------------------------------
@@ -671,45 +1044,19 @@ function eeExecuterEnvoiInterne(metriques, simulation) {
       }
     }
 
-    const blocResume = resumeIA
-      ? `<div style="background-color: #ecfeff; border-left: 4px solid #0f766e; padding: 10px 12px; margin-bottom: 16px; border-radius: 4px; font-size: 13px; color: #0f172a; font-style: italic;">
-           ${eeEchapper(resumeIA)}
-         </div>`
-      : "";
-
-    // ---- Construction HTML des cartes ----
-    let cartesHtml = "";
-    topDossiers.forEach(d => {
-      cartesHtml += eeConstruireCarteDossier(d);
+    // ---- V8.0 : objet et corps, communs à tous les e-mails du client. LOT PIL6 : un e-mail par personne
+    //      ayant un compte (lien direct), un e-mail groupé pour les autres adresses, un à part pour l'administrateur.
+    const email = eePreparerEmail({
+      clientNom: groupe.clientNom,
+      dossiers: topDossiers,
+      nbReportes: dossiersReportes.length,
+      resumeIA: resumeIA,
+      env: env,
+      bandeauEnv: bandeauEnv,
+      emailReplyTo: emailReplyTo
     });
-
-    const nbTotal = groupe.dossiers.length;
-    const nbAutres = dossiersReportes.length;
-    const noteAutres = nbAutres > 0
-      ? `<p style="font-size: 12px; color: #64748b; text-align: center; padding: 10px; background: #f1f5f9; border-radius: 4px;">
-           + ${nbAutres} autre(s) opportunité(s) seront envoyées dans le prochain digest.
-         </p>`
-      : "";
-
-    // ---- LOT PIL6 : un e-mail par personne ayant un compte (lien direct), un e-mail groupé sans lien
-    //      pour les autres adresses, un e-mail à part pour l'administrateur. Liens désactivés : comportement d'origine.
-    const sujet = `${prefixeSujet}[Veille Marchés] ${groupe.clientNom}: ${topDossiers.length} opportunité(s) qualifiée(s)`;
+    const sujet = email.sujet;
     const planEnvoi = eeConstruirePlanEnvoi(groupe.clientId, adressesDestinataires);
-
-    const construireCorps = function (lienConnexion) {
-      return eeConstruireCorpsEmail({
-        clientNom: groupe.clientNom,
-        nbTop: topDossiers.length,
-        nbTotal: nbTotal,
-        bandeauEnv: bandeauEnv,
-        blocResume: blocResume,
-        cartesHtml: cartesHtml,
-        noteAutres: noteAutres,
-        blocLien: eeConstruireBlocLien(lienConnexion),
-        env: env,
-        emailReplyTo: emailReplyTo
-      });
-    };
 
     // ---- Simulation : on s'arrête ici pour ce client (aucun lien émis) ----
     if (simulation) {
@@ -740,8 +1087,8 @@ function eeExecuterEnvoiInterne(metriques, simulation) {
           sujet,
           "",
           {
-            htmlBody: construireCorps(lienConnexion),
-            name: env.estTest ? "Veille Stratégique (TEST)" : "Veille Stratégique Cameroun",
+            htmlBody: email.corps(eeModeAcces(envoi), lienConnexion),
+            name: env.estTest ? EE_NOM_EXPEDITEUR + " (TEST)" : EE_NOM_EXPEDITEUR,
             replyTo: emailReplyTo
           }
         );
@@ -858,6 +1205,39 @@ function eeTesterEnvoiSecurise() {
 }
 
 /**
+ * TEST V8.0 — file réelle, sans aucun e-mail, sans aucune écriture, sans appel IA, sans lien émis.
+ * Affiche l'objet qui partirait pour chaque client et vérifie la taille (Gmail coupe au-delà de 102 Ko).
+ * À exécuter depuis EnvoiEmails.gs : eeTesterGabaritFileReelle
+ */
+function eeTesterGabaritFileReelle() {
+  Logger.log("=== TEST V8.0 : NOUVEAU GABARIT SUR LA FILE RÉELLE ===");
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const mapAO = {};
+  ss.getSheetByName(SHEET_AO).getDataRange().getValues().forEach(function (l) {
+    mapAO[String(l[0] || "").trim()] = { titre: l[5], maitreOuvrage: l[6], region: l[7], montant: l[10], dateLimite: l[11],
+      lienDetail: l[12], lienDAO: l[13], typePublication: l[15] || "Appel_Offres" };
+  });
+  const clients = {};
+  ss.getSheetByName("ALERTES_A_ENVOYER").getDataRange().getValues().slice(1).forEach(function (l) {
+    const statut = String(l[7] || "").trim().toUpperCase();
+    const ao = mapAO[String(l[1] || "").trim()];
+    if ((statut !== "EN_ATTENTE" && statut !== "REPORTÉ") || !ao || verifierSiAvisExpire(ao.dateLimite)) return;
+    (clients[l[3]] = clients[l[3]] || { nom: l[4] || "Client", dossiers: [] }).dossiers.push({
+      idAO: l[1], score: parseFloat(l[9]) || 3, motif: l[10], details: ao, joursRestants: calculerJoursRestants(ao.dateLimite) });
+  });
+  const env = eeDetecterEnvironnement();
+  Object.keys(clients).forEach(function (id) {
+    const c = clients[id];
+    c.dossiers.sort(eeComparerDossiers);
+    const e = eePreparerEmail({ clientNom: c.nom, dossiers: c.dossiers.slice(0, EE_PLAFOND_DOSSIERS_PAR_EMAIL),
+      nbReportes: Math.max(0, c.dossiers.length - EE_PLAFOND_DOSSIERS_PAR_EMAIL), resumeIA: "", env: env, bandeauEnv: "", emailReplyTo: "contact@exemple.cm" });
+    const ko = Math.round(Utilities.newBlob(e.corps("DEMANDE", null)).getBytes().length / 1024);
+    Logger.log((ko < 95 ? "✅ " : "❌ ") + id + " : « " + e.sujet + " » | " + e.nbOuverts + " ouvert(s), " + e.nbAttribues + " attribué(s) | " + ko + " Ko");
+  });
+  Logger.log("=== FIN (" + Object.keys(clients).length + " client(s) avec des avis en attente ; aucun e-mail envoyé, aucune cellule modifiée) ===");
+}
+
+/**
  * TEST DU LOT ORDRE (V7.8) — sans aucun e-mail, sans aucune écriture, sans appel IA.
  * Vérifie l'ordre sur des cas simples, puis simule l'envoi de la file réelle.
  */
@@ -935,21 +1315,46 @@ function eeTesterRenduEmailSansEnvoi() {
       lienDAO: "http://pridesoft.armp.cm//0903_dao_dl?type_publication=AONO&id_publication=2"
     }
   });
-  verifier("carte normale : bouton « Consulter l'avis » présent", normal.indexOf("Consulter l'avis") !== -1);
+  verifier("carte normale : bouton « Lire l'avis » présent", normal.indexOf("Lire l'avis") !== -1);
   verifier("carte normale : bouton DAO présent", normal.indexOf("Télécharger le DAO") !== -1);
   verifier("carte normale : lien avec & correctement écrit (&amp;)",
     normal.indexOf('href="https://www.armp.cm/details?type_publication=AONO&amp;id_publication=2"') !== -1);
-  verifier("carte normale : score et titre présents", normal.indexOf("Score: 3.5/5") !== -1 && normal.indexOf("Fourniture de matériel") !== -1);
+  verifier("carte normale : score et titre présents", normal.indexOf("3,5 sur 5") !== -1 && normal.indexOf("Fourniture de matériel") !== -1);
 
   const env = { nomFichier: "Hub <test>", libelle: "PRODUCTION", estTest: false };
-  const corps = eeConstruireCorpsEmail({
-    clientNom: "<u>Société</u> & Fils", nbTop: 1, nbTotal: 3,
-    bandeauEnv: "", blocResume: "", cartesHtml: normal, noteAutres: "",
-    env: env, emailReplyTo: "contact<x>@exemple.cm"
-  });
-  verifier("corps : nom du client échappé", corps.indexOf("&lt;u&gt;Société&lt;/u&gt; &amp; Fils") !== -1 && corps.indexOf("<u>") === -1);
-  verifier("corps : pied de page échappé", corps.indexOf("contact&lt;x&gt;@exemple.cm") !== -1 && corps.indexOf("Hub &lt;test&gt;") !== -1);
-  verifier("corps : la carte normale est conservée", corps.indexOf("Consulter l'avis") !== -1);
+  // V8.0 : e-mail complet, avec un marché ouvert hostile et la décision + le communiqué d'un même marché
+  const jour = new Date(2026, 11, 31, 7, 25);
+  const attribue = function (id, type, titre, montant) {
+    return { idAO: id, score: 3, motif: "", details: { titre: titre, maitreOuvrage: "CSPH", region: "CENTRE", montant: montant,
+      dateLimite: "N/A (Marché attribué)", typePublication: "Attribution",
+      lienDetail: "https://www.armp.cm/details?type_publication=" + type + "&id_publication=" + id } };
+  };
+  const decision = attribue("1", "DEC-ATTR", "DECISION N°08/CSPH/DG DU 30 DECEMBRE 2026 PORTANT ATTRIBUTION A L’ETS X DU MARCHE RELATIF A LA REALISATION DES TRAVAUX DE CONSTRUCTION D’UNE BARRIERE DE SECURITE. MO/AC: CSPH", "249 989 738 FCFA");
+  const communique = attribue("2", "COMM", "Réalisation des travaux de construction d’une barrière de sécurité", "250 000 000 FCFA");
+  const envTest = { nomFichier: "Hub <test>", libelle: "TEST", estTest: true };
+  const envProd = { nomFichier: "Hub <test>", libelle: "PRODUCTION", estTest: false };
+  const base = { clientNom: "<u>Société</u> & Fils", nbReportes: 2, resumeIA: "Phrase <i>IA</i>", bandeauEnv: "", emailReplyTo: "contact@exemple.cm", maintenant: jour };
+  const prod = eePreparerEmail(Object.assign({}, base, { env: envProd, dossiers: [hostile, communique, decision] }));
+  const corps = prod.corps("DEMANDE", null);
+  verifier("corps : client et phrase IA échappés", corps.indexOf("&lt;u&gt;Société&lt;/u&gt; &amp; Fils") !== -1 && corps.indexOf("<u>") === -1 && corps.indexOf("<i>") === -1);
+  verifier("corps : aucune balise hostile", !/<(script|img|iframe)/i.test(corps));
+  verifier("corps : nom du classeur absent en production", corps.indexOf("Hub &lt;") === -1 && corps.indexOf("PRODUCTION") === -1);
+  verifier("corps : décision et communiqué sur une ligne", prod.nbAttribues === 1 && corps.indexOf("Lire la décision") !== -1 && corps.indexOf("Lire le communiqué") !== -1);
+  verifier("corps : montant de la décision affiché", corps.indexOf("249\u00A0989\u00A0738\u00A0FCFA") !== -1 && corps.indexOf("250\u00A0000") === -1);
+  verifier("corps : avis reportés annoncés", corps.indexOf("2 autres avis suivront") !== -1);
+  verifier("deux décisions de même titre : deux lignes", eeRegrouperAttributions([decision, decision]).length === 2);
+  verifier("accès sans compte : e-mail prérempli", corps.indexOf('href="mailto:contact@exemple.cm?subject=') !== -1 && corps.indexOf("Demander mon accès") !== -1);
+  const perso = prod.corps("PERSONNEL", { url: "https://exemple.cm/#acces=abc" });
+  verifier("accès avec compte : lien personnel", perso.indexOf('href="https://exemple.cm/#acces=abc"') !== -1 && perso.indexOf("Ouvrir mon espace") !== -1);
+  verifier("lien personnel indisponible : lien simple", prod.corps("PERSONNEL", null).indexOf("Ouvrir la plateforme") !== -1);
+  verifier("adresse de réponse invalide : pas de mailto", eeConstruireBlocAcces("DEMANDE", null, "X", 'a"b@c.cm').indexOf("mailto:") === -1);
+  const essai = eePreparerEmail(Object.assign({}, base, { env: envTest, dossiers: [decision] }));
+  verifier("test : objet préfixé et classeur affiché (échappé)", essai.sujet === "[TEST] 1 marché attribué : pistes de sous-traitance" && essai.corps("SIMPLE", null).indexOf("Hub &lt;test&gt;") !== -1);
+
+  verifier("date : heure affichée", eeDateLisible("05-01-2027 11:00", jour).longue === "mardi 5 janvier à 11 h" && eeDateLisible("05-01-2027 11:00", jour).dans === "dans 5 jours");
+  verifier("date sans heure : aucune heure inventée", eeDateLisible("'05-01-2027", jour).longue === "mardi 5 janvier");
+  verifier("date estimée signalée", eeDateLisible("~08-01-2027 12:00 (Estimée: voir DAO)", jour).estimee === true);
+  verifier("date absente : pas d'erreur", eeDateLisible("Non précisée", jour) === null);
 
   const bandeau = eeConstruireBandeauEnv({
     estTest: true, nomFichier: "Copie <script>x</script>", couleurFond: "#fff", couleurBordure: "#000", couleurTexte: "#111", libelle: "TEST"
